@@ -27,6 +27,10 @@ export default function LoginPage() {
           Log in with Instagram
         </a>
         <p className="hint">
+          Meta runs the next screen. If it asks how to continue, choose{' '}
+          <strong>Continue with Instagram</strong>.
+        </p>
+        <p className="hint">
           Works with Instagram Business and Creator accounts. We never see your password.
         </p>
         <p className="hint">
