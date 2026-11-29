@@ -1,6 +1,6 @@
-# ca-frontend: Reel DM Automation dashboard
+# ca-frontend: StillTyping dashboard
 
-React dashboard for **Reel DM Automation**: when someone comments a keyword (like `link`) on your
+React dashboard for **StillTyping**: when someone comments a keyword (like `link`) on your
 Instagram reel, they automatically get your DM. The API lives in
 [ca-backend](https://github.com/admin-stilltyping/ca-backend).
 

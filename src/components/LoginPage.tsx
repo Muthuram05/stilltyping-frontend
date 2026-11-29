@@ -3,7 +3,7 @@ export default function LoginPage() {
     <main className="login">
       <div className="login-card">
         <img src="/favicon.svg" alt="" width={56} height={56} />
-        <h1>Reel DM Automation</h1>
+        <h1>StillTyping</h1>
         <p className="lead">Turn "comment LINK" into an instant DM, automatically.</p>
         <ol className="steps">
           <li>

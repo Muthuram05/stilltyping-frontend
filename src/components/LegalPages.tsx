@@ -7,7 +7,7 @@ export function PrivacyPage() {
     <main className="doc">
       <h1>Privacy policy</h1>
       <p>
-        Reel DM Automation lets Instagram creators send an automatic direct message to people who comment on their
+        StillTyping lets Instagram creators send an automatic direct message to people who comment on their
         posts.
       </p>
       <h2>What we store</h2>
@@ -41,7 +41,7 @@ export function DeletionPage() {
   return (
     <main className="doc">
       <h1>Your data has been deleted</h1>
-      <p>We removed your account, automations and activity history from Reel DM Automation.</p>
+      <p>We removed your account, automations and activity history from StillTyping.</p>
       {code && (
         <p>
           Confirmation code: <code>{code}</code>
@@ -59,7 +59,7 @@ export function TermsPage() {
     <main className="doc">
       <h1>Terms of service</h1>
       <p>
-        These terms cover your use of Reel DM Automation, which sends an automatic direct message to people who
+        These terms cover your use of StillTyping, which sends an automatic direct message to people who
         comment on your Instagram posts.
       </p>
       <h2>Using the service</h2>

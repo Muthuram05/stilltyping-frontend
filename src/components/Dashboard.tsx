@@ -72,7 +72,7 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
       <header className="topbar">
         <div className="brand">
           <img src="/favicon.svg" alt="" width={28} height={28} />
-          <span>Reel DM Automation</span>
+          <span>StillTyping</span>
         </div>
         <div className="account">
           {me.profile_picture_url ? (
