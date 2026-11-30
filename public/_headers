@@ -1,0 +1,6 @@
+# Every path serves the same SPA shell, so without this each crawled URL becomes
+# another thin, duplicate "StillTyping" result competing with the marketing site.
+# noindex does not block access: /privacy and /terms stay reachable for Meta App
+# Review, they just do not get indexed.
+/*
+  X-Robots-Tag: noindex
