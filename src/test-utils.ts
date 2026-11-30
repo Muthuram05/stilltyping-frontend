@@ -39,6 +39,7 @@ export const me = (overrides: Partial<Me> = {}): Me => ({
   token_expires_at: new Date(Date.now() + 50 * 86_400_000).toISOString(),
   webhook_subscribed: true,
   webhook_error: null,
+  token_invalid: false,
   stats: { total_sent: 42, sent_7d: 7, failed_7d: 1 },
   ...overrides,
 });

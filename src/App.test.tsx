@@ -66,16 +66,31 @@ describe('dashboard', () => {
     expect(api.calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
   });
 
-  it('warns when comment events are not enabled and lets the user retry', async () => {
+  it('warns when events are not enabled and lets the user retry', async () => {
     loggedInApi({
       'GET /api/me': me({ webhook_subscribed: false, webhook_error: 'Missing permission' }),
       'POST /api/account/resubscribe': me(),
     });
     render(<App />);
-    expect(await screen.findByText(/Comment events aren't enabled/)).toBeInTheDocument();
+    expect(await screen.findByText(/events aren't enabled/)).toBeInTheDocument();
     expect(screen.getByText('(Missing permission)')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Enable now' }));
-    await waitFor(() => expect(screen.queryByText(/Comment events aren't enabled/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/events aren't enabled/)).not.toBeInTheDocument());
+  });
+
+  it('asks the user to log in again when Instagram has rejected the token', async () => {
+    loggedInApi({ 'GET /api/me': me({ token_invalid: true }) });
+    render(<App />);
+    expect(await screen.findByText(/stopped accepting this connection/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute('href', '/auth/instagram');
+  });
+
+  it('does not offer to re-enable events when only a fresh login would help', async () => {
+    // Re-subscribing sends the same dead token, so that button would fail every time
+    loggedInApi({ 'GET /api/me': me({ token_invalid: true, webhook_subscribed: false }) });
+    render(<App />);
+    expect(await screen.findByText(/stopped accepting this connection/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enable now' })).not.toBeInTheDocument();
   });
 
   it('warns when the Instagram token is about to expire', async () => {

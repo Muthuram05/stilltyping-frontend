@@ -14,6 +14,7 @@ export interface Me {
   token_expires_at: string;
   webhook_subscribed: boolean;
   webhook_error: string | null;
+  token_invalid: boolean;
   stats: Stats;
 }
 

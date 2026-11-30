@@ -87,16 +87,31 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
         </div>
       </header>
 
-      {!me.webhook_subscribed && (
-        <div className="banner banner-warning" role="alert">
+      {/* A rejected token cannot be repaired from here, and re-enabling would send the
+          same dead token again — so that banner is replaced rather than shown alongside. */}
+      {me.token_invalid ? (
+        <div className="banner banner-error" role="alert">
           <span>
-            Comment events aren't enabled for your account yet, so no DMs will be sent.
-            {me.webhook_error && <span className="muted"> ({me.webhook_error})</span>}
+            Instagram has stopped accepting this connection, so nothing is being answered. Log in
+            again to start it up.
           </span>
-          <button className="btn btn-sm btn-primary" onClick={resubscribe} disabled={resubscribing}>
-            {resubscribing ? 'Enabling…' : 'Enable now'}
-          </button>
+          <a className="btn btn-sm btn-primary" href="/auth/instagram">
+            Reconnect
+          </a>
         </div>
+      ) : (
+        !me.webhook_subscribed && (
+          <div className="banner banner-warning" role="alert">
+            <span>
+              Comment and DM events aren't enabled for your account yet, so nothing will be
+              answered.
+              {me.webhook_error && <span className="muted"> ({me.webhook_error})</span>}
+            </span>
+            <button className="btn btn-sm btn-primary" onClick={resubscribe} disabled={resubscribing}>
+              {resubscribing ? 'Enabling…' : 'Enable now'}
+            </button>
+          </div>
+        )
       )}
       {daysLeft <= 7 && (
         <div className="banner banner-warning" role="alert">
