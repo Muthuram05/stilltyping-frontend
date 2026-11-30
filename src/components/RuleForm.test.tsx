@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { jsonError, mockApi, reel, rule } from '../test-utils';
 import RuleForm from './RuleForm';
 
+const track = vi.fn();
+vi.mock('../analytics', () => ({ track: (...args: unknown[]) => track(...args) }));
+
 function setup(props: Partial<React.ComponentProps<typeof RuleForm>> = {}) {
   const onSaved = vi.fn();
   const onCancel = vi.fn();
@@ -151,4 +154,31 @@ it('listening to both keeps the public reply but still drops the reel', async ()
   expect(screen.queryByRole('radio', { name: /Morning routine/ })).not.toBeInTheDocument();
   expect(screen.getByLabelText(/Also reply publicly/)).toBeInTheDocument();
   expect(screen.getByLabelText('2. When someone comments or DMs you…')).toBeInTheDocument();
+});
+
+
+it('measures that a rule was made without sending what is in it', async () => {
+  // The keywords are a business's own wording and the DM is their message to a customer.
+  // Analytics gets the shape of the rule and nothing that was typed into it.
+  track.mockClear();
+  mockApi({ 'POST /api/rules': (body: unknown) => rule(body as object) });
+  const { user } = setup();
+
+  await user.selectOptions(screen.getByLabelText(/Where should this listen/), 'dms');
+  await user.type(screen.getByLabelText('Keywords'), 'price, how much');
+  await user.type(screen.getByLabelText('3. Send them this DM'), 'The course is 2,499');
+  await user.click(screen.getByRole('button', { name: 'Create automation' }));
+
+  await waitFor(() => expect(track).toHaveBeenCalled());
+  const [event, props] = track.mock.calls[0];
+  expect(event).toBe('rule_created');
+  expect(props).toEqual({
+    applies_to: 'dms',
+    match_type: 'contains',
+    keyword_count: 2,
+    has_public_reply: false,
+  });
+  const sent = JSON.stringify(props);
+  expect(sent).not.toContain('price');
+  expect(sent).not.toContain('course');
 });

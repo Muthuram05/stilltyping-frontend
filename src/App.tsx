@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { identify, track } from './analytics';
 import { api, ApiError } from './api';
 import Dashboard from './components/Dashboard';
 import LoginPage from './components/LoginPage';
@@ -36,6 +37,8 @@ function Home() {
       .then((m) => {
         setMe(m);
         setState('in');
+        identify(m);
+        track('dashboard_viewed');
       })
       .catch((err) => {
         if (!(err instanceof ApiError && err.status === 401)) {

@@ -8,22 +8,31 @@ export function PrivacyPage() {
       <h1>Privacy policy</h1>
       <p>
         StillTyping lets Instagram creators send an automatic direct message to people who comment on their
-        posts.
+        posts or send them a direct message.
       </p>
       <h2>What we store</h2>
       <ul>
         <li>Your Instagram username, account ID, profile picture URL and an encrypted access token.</li>
         <li>The automations you create (keywords and messages).</li>
         <li>
-          For each automated DM: the commenter's username, the comment text and whether the DM was sent. This
-          activity log is deleted after 90 days.
+          For each automated DM: the sender's username, the comment or message that triggered it, and whether
+          the DM was sent. This activity log is deleted after 90 days.
         </li>
       </ul>
       <h2>What we don't do</h2>
       <ul>
         <li>We never see or store your Instagram password.</li>
-        <li>We don't sell or share your data, and we only message people who commented on your posts.</li>
+        <li>We don't sell your data, and we only message people who contacted you first.</li>
+        <li>We never send message text, or your Instagram username or ID, to an analytics service.</li>
       </ul>
+      <h2>How we measure the product</h2>
+      <p>
+        We use PostHog to count how the dashboard is used — pages opened, automations created — so we can see
+        where it confuses people. It receives an identifier derived from your account that cannot be turned
+        back into it, and the shape of what you did: that a rule was created, how many keywords it had. Never
+        the keywords themselves, never your message, never your customers' messages. Screen recording is
+        switched off.
+      </p>
       <h2>Deleting your data</h2>
       <p>
         Use <strong>Delete my account &amp; data</strong> in the dashboard, or remove the app under Instagram →

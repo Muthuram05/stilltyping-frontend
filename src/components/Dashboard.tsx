@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { forgetUser } from '../analytics';
 import { api } from '../api';
+import { runFirstRunTour } from '../tour';
 import { daysUntil } from '../format';
 import type { Activity, Me, Media, Rule } from '../types';
 import ActivityLog from './ActivityLog';
@@ -23,7 +25,11 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [resubscribing, setResubscribing] = useState(false);
 
-  const loadRules = useCallback(() => api.rules().then(setRules), []);
+  const loadRules = useCallback(async () => {
+    const fresh = await api.rules();
+    setRules(fresh);
+    return fresh;
+  }, []);
   const refreshActivity = useCallback(async () => {
     const [items, fresh] = await Promise.all([api.activity(), api.me(), loadRules()]);
     setActivity(items);
@@ -31,7 +37,12 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
   }, [loadRules, onMeChange]);
 
   useEffect(() => {
-    loadRules().catch((e) => setError(e.message));
+    loadRules()
+      // Someone with no automations yet is the one the walkthrough is for
+      .then((fresh) => {
+        if (fresh.length === 0) runFirstRunTour();
+      })
+      .catch((e) => setError(e.message));
     api.activity().then(setActivity).catch((e) => setError(e.message));
     api
       .media()
@@ -42,6 +53,7 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
 
   async function logout() {
     await api.logout();
+    forgetUser();
     onLoggedOut();
   }
 
@@ -166,7 +178,9 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
                 setEditing(rule);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              onChanged={loadRules}
+              onChanged={async () => {
+                await loadRules();
+              }}
               onError={setError}
             />
           </section>

@@ -33,6 +33,7 @@ export const jsonError = (status: number, detail: string) =>
 
 export const me = (overrides: Partial<Me> = {}): Me => ({
   ig_user_id: '1784',
+  analytics_id: 'hashed-1784',
   username: 'creator',
   name: 'Creator',
   profile_picture_url: null,

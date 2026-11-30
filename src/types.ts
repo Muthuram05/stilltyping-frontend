@@ -8,6 +8,7 @@ export interface Stats {
 
 export interface Me {
   ig_user_id: string;
+  analytics_id: string;
   username: string;
   name: string | null;
   profile_picture_url: string | null;

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { track } from "../analytics";
 import { api } from "../api";
 import {
   mediaLabel,
@@ -88,6 +89,13 @@ export default function RuleForm({
       const saved = editing
         ? await api.updateRule(editing.id, form)
         : await api.createRule(form);
+      // Shape only: how many keywords, never which ones, and never the message text
+      track(editing ? "rule_updated" : "rule_created", {
+        applies_to: form.applies_to,
+        match_type: form.match_type,
+        keyword_count: keywords.length,
+        has_public_reply: Boolean(form.public_reply.trim()),
+      });
       setForm(initialForm(null));
       await onSaved(saved);
     } catch (err) {
