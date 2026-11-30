@@ -8,11 +8,14 @@ interface Props {
   onError: (message: string) => void;
 }
 
+const SOURCE_NOUN = { comments: 'Comment', dms: 'DM', both: 'Comment or DM' } as const;
+
 function trigger(rule: Rule) {
-  if (rule.match_type === 'any') return <span>Any comment</span>;
+  const noun = SOURCE_NOUN[rule.applies_to ?? 'comments'];
+  if (rule.match_type === 'any') return <span>Any {noun.toLowerCase()}</span>;
   return (
     <span>
-      {rule.match_type === 'exact' ? 'Comment is exactly ' : 'Comment contains '}
+      {noun} {rule.match_type === 'exact' ? 'is exactly ' : 'contains '}
       {rule.keywords.map((k) => (
         <span key={k} className="chip">
           {k}

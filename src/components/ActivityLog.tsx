@@ -39,7 +39,9 @@ export default function ActivityLog({ items, onRefresh }: Props) {
         </button>
       </div>
       {items.length === 0 ? (
-        <p className="empty">No DMs yet. When someone comments one of your keywords, it shows up here.</p>
+        <p className="empty">
+          No DMs yet. When someone comments or messages one of your keywords, it shows up here.
+        </p>
       ) : (
         <ul className="activity">
           {items.map((a) => (
@@ -47,7 +49,8 @@ export default function ActivityLog({ items, onRefresh }: Props) {
               <span className={`pill pill-${a.status}`}>{a.status === 'sent' ? 'Sent' : 'Failed'}</span>
               <div className="act-body">
                 <div>
-                  <strong>@{a.username ?? 'unknown'}</strong> commented “{a.comment_text}”
+                  <strong>@{a.username ?? 'unknown'}</strong> {a.source === 'dm' ? 'messaged' : 'commented'} “
+                  {a.comment_text}”
                   {a.rule_name && <span className="muted"> → {a.rule_name}</span>}
                 </div>
                 {a.error && <div className="error small">{a.error}</div>}

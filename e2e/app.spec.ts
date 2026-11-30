@@ -64,7 +64,7 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   // 1. Create an automation for one reel
   await page.getByRole('radio', { name: /Free budget template/ }).click();
   await page.getByLabel('Keywords').fill('budget, link');
-  await page.getByLabel('3. Send them this DM').fill("Hey {username}! Here's the template: https://example.com/budget");
+  await page.getByLabel('4. Send them this DM').fill("Hey {username}! Here's the template: https://example.com/budget");
   await expect(page.getByLabel('DM preview')).toContainText('Hey @your_follower!');
   await page.getByLabel(/Also reply publicly/).fill('Sent! Check your DMs 📩');
   await page.getByLabel(/^Name/).fill('Budget reel');
@@ -76,15 +76,15 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   await expect(rule.getByText('budget', { exact: true })).toBeVisible();
 
   // 2. Dry-run the comment tester (the automation only covers reel1)
-  await page.getByLabel('Reel to test').selectOption('reel1');
-  await page.getByLabel('Comment text').fill('BUDGET pls 🙏');
+  await page.getByLabel('What to test').selectOption('reel1');
+  await page.getByLabel('Text to test').fill('BUDGET pls 🙏');
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Matches Budget reel');
-  await page.getByLabel('Comment text').fill('nice video');
+  await page.getByLabel('Text to test').fill('nice video');
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('No automation matches');
-  await page.getByLabel('Reel to test').selectOption('');
-  await page.getByLabel('Comment text').fill('budget');
+  await page.getByLabel('What to test').selectOption('');
+  await page.getByLabel('Text to test').fill('budget');
   await page.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('No automation matches');
 

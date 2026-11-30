@@ -37,7 +37,7 @@ export const api = {
   setRuleEnabled: (id: string, enabled: boolean) =>
     request<Rule>(`/api/rules/${id}`, { method: 'PATCH', body: { enabled } }),
   deleteRule: (id: string) => request<void>(`/api/rules/${id}`, { method: 'DELETE' }),
-  testComment: (text: string, mediaId: string | null) =>
-    request<TestResult>('/api/rules/test', { method: 'POST', body: { text, media_id: mediaId } }),
+  testComment: (text: string, mediaId: string | null, source: 'comment' | 'dm' = 'comment') =>
+    request<TestResult>('/api/rules/test', { method: 'POST', body: { text, media_id: mediaId, source } }),
   activity: () => request<Activity[]>('/api/activity'),
 };

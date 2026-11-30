@@ -28,6 +28,8 @@ export interface Media {
   timestamp: string;
 }
 
+export type AppliesTo = 'comments' | 'dms' | 'both';
+
 export interface Rule {
   id: string;
   name: string;
@@ -35,6 +37,7 @@ export interface Rule {
   media_label: string | null;
   media_thumbnail_url: string | null;
   match_type: MatchType;
+  applies_to: AppliesTo;
   keywords: string[];
   dm_message: string;
   public_reply: string | null;
@@ -49,6 +52,7 @@ export interface RuleInput {
   media_label: string | null;
   media_thumbnail_url: string | null;
   match_type: MatchType;
+  applies_to: AppliesTo;
   keywords: string;
   dm_message: string;
   public_reply: string;
@@ -59,6 +63,7 @@ export interface Activity {
   rule_id: string | null;
   rule_name: string | null;
   comment_id: string;
+  source: 'comment' | 'dm';
   media_id: string | null;
   username: string | null;
   comment_text: string | null;

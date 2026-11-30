@@ -52,3 +52,12 @@ it('reports API errors', async () => {
   await userEvent.click(within(screen.getByRole('listitem', { name: 'Free guide' })).getByRole('button', { name: 'Pause' }));
   await waitFor(() => expect(props.onError).toHaveBeenCalledWith('Automation not found'));
 });
+
+it('says which inbox a rule watches', () => {
+  setup([
+    rule({ id: 'r1', applies_to: 'dms', match_type: 'contains', keywords: ['price'] }),
+    rule({ id: 'r2', applies_to: 'both', match_type: 'any', keywords: [] }),
+  ]);
+  expect(screen.getByText(/DM contains/)).toBeInTheDocument();
+  expect(screen.getByText(/Any comment or dm/i)).toBeInTheDocument();
+});

@@ -26,7 +26,7 @@ it('creates an automation for a specific reel', async () => {
 
   await user.click(screen.getByRole('radio', { name: /Morning routine/ }));
   await user.type(screen.getByLabelText('Keywords'), 'link, guide');
-  await user.type(screen.getByLabelText('3. Send them this DM'), 'Hey {{username}! https://x.co');
+  await user.type(screen.getByLabelText('4. Send them this DM'), 'Hey {{username}! https://x.co');
   await user.type(screen.getByLabelText(/Also reply publicly/), 'Check DMs');
   await user.type(screen.getByLabelText(/Name/), 'Morning');
   await user.click(screen.getByRole('button', { name: 'Create automation' }));
@@ -38,6 +38,7 @@ it('creates an automation for a specific reel', async () => {
     media_label: expect.stringContaining('Reel ·'),
     media_thumbnail_url: 'https://cdn.test/reel1.jpg',
     match_type: 'contains',
+    applies_to: 'comments',
     keywords: 'link, guide',
     dm_message: 'Hey {username}! https://x.co',
     public_reply: 'Check DMs',
@@ -49,7 +50,7 @@ it('creates an automation for a specific reel', async () => {
 
 it('shows a live DM preview with the username filled in', async () => {
   const { user } = setup();
-  await user.type(screen.getByLabelText('3. Send them this DM'), 'Hi {{username}');
+  await user.type(screen.getByLabelText('4. Send them this DM'), 'Hi {{username}');
   expect(screen.getByLabelText('DM preview')).toHaveTextContent('Hi @your_follower');
   expect(screen.getByText('13/1000')).toBeInTheDocument();
 });
@@ -68,9 +69,9 @@ it('validates before calling the API', async () => {
 it('"anything" hides keywords and needs none', async () => {
   const api = mockApi({ 'POST /api/rules': rule() });
   const { user, onSaved } = setup();
-  await user.selectOptions(screen.getByLabelText('2. When someone comments…'), 'any');
+  await user.selectOptions(screen.getByLabelText('3. When someone comments…'), 'any');
   expect(screen.queryByLabelText('Keywords')).not.toBeInTheDocument();
-  await user.type(screen.getByLabelText('3. Send them this DM'), 'Thanks!');
+  await user.type(screen.getByLabelText('4. Send them this DM'), 'Thanks!');
   await user.click(screen.getByRole('button', { name: 'Create automation' }));
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
   expect(api.calls[0].body).toMatchObject({ match_type: 'any', media_id: null });
@@ -80,7 +81,7 @@ it('shows server errors', async () => {
   mockApi({ 'POST /api/rules': jsonError(422, 'dm_message: too long') });
   const { user, onSaved } = setup();
   await user.type(screen.getByLabelText('Keywords'), 'link');
-  await user.type(screen.getByLabelText('3. Send them this DM'), 'hi');
+  await user.type(screen.getByLabelText('4. Send them this DM'), 'hi');
   await user.click(screen.getByRole('button', { name: 'Create automation' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('dm_message: too long');
   expect(onSaved).not.toHaveBeenCalled();
@@ -93,7 +94,7 @@ it('edits an existing automation', async () => {
 
   expect(screen.getByRole('heading', { name: 'Edit automation' })).toBeInTheDocument();
   expect(screen.getByLabelText('Keywords')).toHaveValue('link, guide');
-  expect(screen.getByLabelText('2. When someone comments…')).toHaveValue('exact');
+  expect(screen.getByLabelText('3. When someone comments…')).toHaveValue('exact');
   expect(screen.getByRole('radio', { name: /Caption reel2/ })).toBeChecked();
 
   await user.clear(screen.getByLabelText('Keywords'));
@@ -109,4 +110,45 @@ it('edits an existing automation', async () => {
 it('shows media loading and error states', () => {
   setup({ media: [], mediaLoading: true });
   expect(screen.getByText('Loading your reels…')).toBeInTheDocument();
+});
+
+it('listening to DMs drops the reel picker and the public reply', async () => {
+  const { user } = setup();
+  await user.click(screen.getByRole('radio', { name: /Morning routine/ }));
+
+  await user.selectOptions(screen.getByLabelText('1. Where should this listen?'), 'dms');
+
+  // A DM arrives in the inbox, not under a reel
+  expect(screen.queryByRole('radio', { name: /Morning routine/ })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Also reply publicly/)).not.toBeInTheDocument();
+  // ...so the remaining steps move up
+  expect(screen.getByLabelText('2. When someone sends you a DM…')).toBeInTheDocument();
+  expect(screen.getByLabelText('3. Send them this DM')).toBeInTheDocument();
+});
+
+it('creates a DM automation without the reel it had selected', async () => {
+  const api = mockApi({ 'POST /api/rules': (body: unknown) => rule(body as object) });
+  const { onSaved, user } = setup();
+
+  await user.click(screen.getByRole('radio', { name: /Morning routine/ }));
+  await user.selectOptions(screen.getByLabelText('1. Where should this listen?'), 'dms');
+  await user.type(screen.getByLabelText('Keywords'), 'price');
+  await user.type(screen.getByLabelText('3. Send them this DM'), "It's 499");
+  await user.click(screen.getByRole('button', { name: 'Create automation' }));
+
+  await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  expect(api.calls[0].body).toMatchObject({
+    applies_to: 'dms',
+    media_id: null,
+    media_label: null,
+    public_reply: '',
+  });
+});
+
+it('listening to both keeps the public reply but still drops the reel', async () => {
+  const { user } = setup();
+  await user.selectOptions(screen.getByLabelText('1. Where should this listen?'), 'both');
+  expect(screen.queryByRole('radio', { name: /Morning routine/ })).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/Also reply publicly/)).toBeInTheDocument();
+  expect(screen.getByLabelText('2. When someone comments or DMs you…')).toBeInTheDocument();
 });

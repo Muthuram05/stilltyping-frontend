@@ -1,14 +1,14 @@
 # ca-frontend: StillTyping dashboard
 
 React dashboard for **StillTyping**: when someone comments a keyword (like `link`) on your
-Instagram reel, they automatically get your DM. The API lives in
+Instagram reel, or sends it to you as a DM, they automatically get your reply. The API lives in
 [ca-backend](https://github.com/admin-stilltyping/ca-backend).
 
 - **Log in with Instagram**
-- **Create automations**: pick a reel or all reels, enter keywords, write the DM with a live preview,
-  and optionally add a public reply.
+- **Create automations**: choose whether it listens on comments, DMs or both; pick a reel or all reels,
+  enter keywords, write the DM with a live preview, and optionally add a public reply.
 - **Manage automations**: pause, edit or delete.
-- **Test a comment**: see what would be sent, without sending anything.
+- **Test an automation**: see what a comment or a DM would be answered with, without sending anything.
 - **Activity and stats**: an activity log (refreshes every 30 s), DMs sent and failures.
 - **Required pages**: privacy policy and data-deletion pages, needed for Meta App Review.
 - Works on mobile and in dark mode.
