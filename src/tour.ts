@@ -1,5 +1,7 @@
 // Bump the version to show the tour again after the form changes meaningfully.
 const SEEN_KEY = 'stilltyping.tour.v1';
+// (the steps were redone for the step-by-step editor, but the same key keeps people who
+// already saw the old tour from seeing it again)
 
 function alreadySeen(): boolean {
   try {
@@ -24,7 +26,7 @@ function remember() {
  */
 export async function runFirstRunTour() {
   if (alreadySeen()) return;
-  if (!document.querySelector('#match_type')) return; // form isn't on screen
+  if (!document.querySelector('.stepper')) return; // form isn't on screen
   remember();
 
   const [{ driver }] = await Promise.all([import('driver.js'), import('driver.js/dist/driver.css')]);
@@ -44,27 +46,19 @@ export async function runFirstRunTour() {
         },
       },
       {
-        element: '#match_type',
+        element: '.stepper',
         popover: {
-          title: 'Choose when it fires',
+          title: 'Four short steps',
           description:
-            'Match a message containing any of your words, match one exactly, or reply to everything. Capital letters, punctuation and emoji are ignored.',
+            'Pick the reel, choose the words that trigger it, write the reply, then check it on a preview drawn like Instagram. Tap any step to jump back to it.',
         },
       },
       {
-        element: '#keywords',
+        element: '.media-picker',
         popover: {
-          title: 'Your keywords',
+          title: 'Find the reel',
           description:
-            'Separate them with commas — price, how much, cost. Tamil and Hindi work exactly the same as English.',
-        },
-      },
-      {
-        element: '#dm_message',
-        popover: {
-          title: 'The reply you send',
-          description:
-            'Write it as you would type it yourself. {username} becomes their @handle, and you can see the result in the preview underneath.',
+            'Search by caption or narrow it to the last few days. Tapping a reel takes you straight to the next step.',
         },
       },
     ],

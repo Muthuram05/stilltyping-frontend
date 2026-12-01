@@ -73,14 +73,24 @@ test.beforeEach(async ({ page }) => {
 
 test('full flow: create automation, comment, receive DM, pause, edit, delete', async ({ page }) => {
   const run = randomUUID().slice(0, 8);
+  // Desktop and mobile share the demo account and its activity, so each run's follower is its own
+  const fan = `fan_${run}`;
 
   // 1. Create an automation for one reel
+  // Step by step: picking the reel moves on to the trigger by itself
+  await page.getByRole('searchbox', { name: 'Search reels' }).fill('budget');
   await page.getByRole('radio', { name: /Free budget template/ }).click();
   await page.getByLabel('Keywords').fill('budget, link');
+  await page.getByRole('button', { name: 'Next: Reply' }).click();
   await page.getByLabel('Send them this DM').fill("Hey {username}! Here's the template: https://example.com/budget");
   await expect(page.getByLabel('DM preview')).toContainText('Hey @your_follower!');
   await page.getByLabel(/Public reply/).fill('Sent! Check your DMs 📩');
   await page.getByLabel(/^Name/).fill('Budget reel');
+  await page.getByRole('button', { name: 'Next: Review' }).click();
+  // The review is drawn as Instagram, with the connected account
+  const preview = page.getByLabel('Preview on Instagram');
+  await expect(preview.getByText("Hey @your_follower! Here's the template: https://example.com/budget")).toBeVisible();
+  await expect(preview.getByText('demo.creator').first()).toBeVisible();
   await page.getByRole('button', { name: 'Create automation' }).click();
 
   const rule = page.getByRole('listitem', { name: 'Budget reel' });
@@ -104,15 +114,15 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
 
   // 3. A follower comments on the reel -> they get the DM, once
   const c1 = `c1-${run}`;
-  await comment(page.request, { id: c1, text: 'Budget please!!', username: 'fan_42', media: 'reel1' });
+  await comment(page.request, { id: c1, text: 'Budget please!!', username: fan, media: 'reel1' });
   await expect.poll(() => sentDms(page.request, c1)).toEqual([
-    { comment_id: c1, text: "Hey @fan_42! Here's the template: https://example.com/budget" },
+    { comment_id: c1, text: `Hey @${fan}! Here's the template: https://example.com/budget` },
   ]);
-  await comment(page.request, { id: c1, text: 'Budget please!!', username: 'fan_42', media: 'reel1' });
+  await comment(page.request, { id: c1, text: 'Budget please!!', username: fan, media: 'reel1' });
 
   await openTab(page, 'Activity');
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(page.getByText('@fan_42')).toBeVisible();
+  await expect(page.getByText(`@${fan}`)).toBeVisible();
   await expect(page.locator('.pill-sent').first()).toHaveText('Sent');
   await openTab(page, 'Automations');
   await expect(rule).toContainText('1 DM sent');
@@ -150,13 +160,15 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
 });
 
 test('validation errors are shown in the form', async ({ page }) => {
-  await page.getByRole('button', { name: 'Create automation' }).click();
+  await page.getByRole('button', { name: 'Next: Trigger' }).click();
+  await page.getByRole('button', { name: 'Next: Reply' }).click();
   await expect(page.getByRole('alert')).toContainText('Add at least one keyword');
 });
 
 test('log out and back in', async ({ page }) => {
-  await openTab(page, 'Account');
-  await page.getByRole('button', { name: 'Log out' }).click();
+  // The account chip in the header opens a menu with just Log out
+  await page.getByRole('button', { name: 'Account: @demo.creator' }).click();
+  await page.getByRole('menuitem', { name: 'Log out' }).click();
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();
   expect((await page.request.get('/api/me')).status()).toBe(401);
   await login(page);

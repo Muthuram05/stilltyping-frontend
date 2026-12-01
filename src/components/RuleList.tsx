@@ -57,7 +57,7 @@ export default function RuleList({ rules, selectedId, emptyText, onEdit, onChang
         <li
           key={rule.id}
           className={`rule ${rule.enabled ? '' : 'rule-paused'} ${selectedId === rule.id ? 'rule-selected' : ''}`}
-          aria-label={rule.name}
+          aria-label={rule.name || rule.keywords[0] || 'Untitled automation'}
         >
           <button type="button" className="rule-open" onClick={() => onEdit(rule)} aria-label={`Open ${rule.name}`}>
             <span className="rule-media">
@@ -69,7 +69,7 @@ export default function RuleList({ rules, selectedId, emptyText, onEdit, onChang
             </span>
             <span className="rule-body">
               <span className="rule-title">
-                {rule.name}
+                {rule.name || rule.keywords[0] || 'Untitled automation'}
                 {!rule.enabled && <span className="tag">Paused</span>}
                 {rule.public_reply && <span className="tag" title={rule.public_reply}>+ public reply</span>}
               </span>

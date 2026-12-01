@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { track } from '../analytics';
 import { api } from '../api';
 import { daysUntil, timeAgo } from '../format';
@@ -11,6 +11,54 @@ import CommentTester from './CommentTester';
 import { InviteCard, NeedMore, PlanMeter, planNotice, resetDay } from './Plan';
 import RuleForm, { SCOPES } from './RuleForm';
 import RuleList from './RuleList';
+
+/** The account chip in the header: one tap opens a menu whose only job is logging out. */
+function ProfileMenu({ me, email, onLogout }: { me: Me; email: string; onLogout: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  return (
+    <div className="me-wrap" ref={box}>
+      <button
+        className="me-chip"
+        onClick={() => setOpen((o) => !o)}
+        aria-label={`Account: @${me.username}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        {me.profile_picture_url ? (
+          <img className="avatar" src={me.profile_picture_url} alt="" />
+        ) : (
+          <span className="avatar avatar-fallback">{me.username.slice(0, 1).toUpperCase()}</span>
+        )}
+        <span className="username">@{me.username}</span>
+      </button>
+      {open && (
+        <div className="me-menu" role="menu" aria-label="Account">
+          <p className="me-menu-who">{email}</p>
+          <button type="button" role="menuitem" onClick={() => void onLogout()}>
+            <Icon name="logout" size={17} />
+            Log out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const GROUP_ICON: Record<AppliesTo, IconName> = { comments: 'comment', dms: 'message', both: 'zap' };
 const EMPTY: Record<AppliesTo, string> = {
@@ -180,14 +228,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
             </a>
           ))}
         </nav>
-        <button className="me-chip" onClick={() => setTab('account')} aria-label={`Account: @${me.username}`}>
-          {me.profile_picture_url ? (
-            <img className="avatar" src={me.profile_picture_url} alt="" />
-          ) : (
-            <span className="avatar avatar-fallback">{me.username.slice(0, 1).toUpperCase()}</span>
-          )}
-          <span className="username">@{me.username}</span>
-        </button>
+        <ProfileMenu me={me} email={user.email} onLogout={onLogout} />
       </header>
 
       <div className="banners">
@@ -403,6 +444,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                   mediaError={mediaError}
                   editing={editing}
                   scope={group}
+                  profile={{ username: me.username, picture: me.profile_picture_url }}
                   showScope={Boolean(editing)}
                   onSaved={async (saved) => {
                     setEditing(null);

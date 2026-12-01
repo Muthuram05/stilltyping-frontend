@@ -130,6 +130,17 @@ describe('dashboard', () => {
     expect(await screen.findByRole('listitem', { name: 'Free guide' })).toBeInTheDocument();
   });
 
+  it('logs out from the profile menu in the header', async () => {
+    const api = loggedInApi({ 'POST /auth/logout': undefined });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Account: @creator' }));
+    const menu = screen.getByRole('menu', { name: 'Account' });
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Log out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
+    expect(api.calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
+  });
+
   it('logs out from Account', async () => {
     const api = loggedInApi({ 'POST /auth/logout': undefined });
     render(<App />);
@@ -179,7 +190,7 @@ describe('dashboard', () => {
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'New automation' }));
     expect(await screen.findByText('Could not load your reels: Token expired')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create automation' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next: Trigger' })).toBeEnabled();
   });
 
   it('shows the automation limit when switching one on', async () => {
