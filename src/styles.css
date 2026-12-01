@@ -1,5 +1,5 @@
 /* stilltyping dashboard. The same system as stilltyping.in: warm paper, ink buttons,
-   lavender kept for accents, Syne for headings and Plus Jakarta Sans for everything else,
+   lavender kept for accents, Syne only for the stilltyping wordmark, Plus Jakarta Sans for everything else,
    dark bands only where they earn it (the sign-in panel and the DM preview). */
 
 :root {
@@ -48,7 +48,7 @@ body {
 }
 
 h1, h2 { margin: 0 0 14px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 800; }
-h1 { font-family: var(--font-display); font-size: 30px; letter-spacing: -0.035em; }
+h1 { font-family: var(--font-text); font-size: 28px; font-weight: 800; letter-spacing: -0.025em; }
 h2 { font-size: 17px; }
 a { color: var(--ink); text-underline-offset: 3px; }
 code { font-size: 0.88em; background: var(--tint); border: 1px solid var(--line); padding: 1px 5px; border-radius: 5px; }
@@ -192,7 +192,7 @@ code { font-size: 0.88em; background: var(--tint); border: 1px solid var(--line)
 .au-dark-top { display: flex; justify-content: flex-end; }
 .au-meta { display: inline-flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 999px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; }
 .au-copy { margin-top: auto; }
-.au-copy h2 { margin: 0; font-family: var(--font-display); font-size: clamp(30px, 3vw, 44px); font-weight: 800; letter-spacing: -0.045em; line-height: 1.04; max-width: 16ch; }
+.au-copy h2 { margin: 0; font-family: var(--font-text); font-size: clamp(28px, 2.8vw, 40px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.04; max-width: 16ch; }
 .au-copy h2 em { font-style: normal; color: var(--lavender); }
 .au-copy p { margin: 16px 0 0; max-width: 46ch; font-size: 15.5px; line-height: 1.6; color: #b9b4c7; }
 
@@ -446,3 +446,87 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Automations: grouped by where they listen, list + editor side by side ---------- */
+.auto-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.auto-head h1 { margin: 0; font-size: 28px; }
+.auto-head p { margin: 2px 0 0; }
+.groups { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: #fff; border: 1px solid var(--line); }
+.groups button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 6px 14px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: 14px; font-weight: 700; color: var(--body); cursor: pointer; transition: background .16s ease, color .16s ease; }
+.groups button:hover { color: var(--ink); background: var(--tint); }
+.groups button.on { background: var(--ink); color: #fff; }
+.groups .count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--tint); color: var(--ink); font-size: 12px; text-align: center; }
+.groups button.on .count { background: rgba(255, 255, 255, .18); color: #fff; }
+
+.auto-body { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.auto-list { min-width: 0; }
+.auto-list-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.auto-list .rules { gap: 8px; max-height: calc(100dvh - 300px); overflow-y: auto; padding: 2px; }
+.auto-list .empty { padding: 18px; border: 1px dashed var(--line-2); border-radius: 16px; font-size: 14px; line-height: 1.5; }
+.auto-list .rule { flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; }
+.auto-list .rule-selected { border-color: var(--ink); box-shadow: 0 0 0 3px var(--lav-100); }
+.rule-open { display: flex; gap: 10px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.auto-list .rule-media { width: 38px; aspect-ratio: 1; border-radius: 10px; color: var(--violet-deep); }
+.auto-list .rule-body { display: grid; gap: 2px; }
+.auto-list .rule-title { font-size: 14.5px; }
+.auto-list .rule-trigger { margin-top: 2px; }
+.auto-list .rule-actions { margin: 0; padding-left: 48px; align-items: center; }
+.switch { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 12px 0 40px; border: 1px solid var(--line-2); border-radius: 999px; background: #fff; font: inherit; font-size: 13px; font-weight: 700; color: var(--body); cursor: pointer; }
+.switch::before { content: ""; position: absolute; left: 6px; top: 50%; width: 26px; height: 16px; border-radius: 999px; background: var(--line-2); transform: translateY(-50%); transition: background .16s ease; }
+.switch::after { content: ""; position: absolute; left: 8px; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #fff; transform: translateY(-50%); transition: left .16s ease; }
+.switch.on::before { background: var(--ok); }
+.switch.on::after { left: 18px; }
+.icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; margin-left: auto; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.icon-btn:hover { background: #fdecf1; color: var(--bad); }
+
+.auto-editor { padding: 20px 22px; }
+.auto-back { display: none; }
+.editor h2 { margin: 0; font-size: 19px; }
+.editor-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--tint); }
+.seg button { min-height: 30px; padding: 4px 12px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--body); cursor: pointer; }
+.seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(18, 18, 18, .12); }
+.editor-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+.editor-col { min-width: 0; }
+.editor-step { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.editor-step span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 11px; letter-spacing: 0; }
+.editor .field { margin-bottom: 14px; }
+.editor .field > label, .editor .field > legend { font-size: 14px; margin-bottom: 6px; }
+.editor .field .muted.small { margin: 5px 0 0; }
+.editor-note { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--tint); }
+.field-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
+.editor .dm-preview { margin: -4px 0 14px; padding: 12px; }
+.editor .dm-preview .bubble { font-size: 13.5px; }
+.editor-actions { display: flex; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.editor .error { margin: 0 0 12px; }
+/* the reel picker becomes one row of thumbnails, not a grid that pushes the page down */
+.editor .media-grid { display: flex; gap: 8px; max-height: none; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 6px; }
+.editor .media-tile { flex: none; width: 58px; }
+
+@media (max-width: 980px) {
+  .auto-body { grid-template-columns: 1fr; }
+  .auto-list .rules { max-height: none; overflow: visible; }
+  .auto-editor { display: none; }
+  .auto-editing .auto-editor { display: block; }
+  .auto-editing .auto-list, .auto-editing .groups { display: none; }
+  .auto-back { display: inline-flex; margin-bottom: 10px; }
+  .editor-cols { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (max-width: 560px) {
+  .groups { width: 100%; }
+  .groups button { flex: 1; justify-content: center; padding: 6px 8px; }
+  .groups button svg { display: none; }
+}
+.rule-dm { display: block; overflow: hidden; margin-top: 3px; padding: 5px 10px; border-radius: 10px; background: var(--tint); font-size: 12.5px; white-space: nowrap; text-overflow: ellipsis; color: var(--body); }
+/* tighter, so the editor fits a 720px-tall laptop screen */
+.auto-head { margin-bottom: 12px; }
+.auto-editor { padding: 16px 20px; }
+.editor-head { margin-bottom: 10px; min-height: 30px; }
+.editor .field { margin-bottom: 12px; }
+.editor .media-tile { width: 54px; aspect-ratio: 1; border-radius: 12px; }
+.editor .media-all span { font-size: 10.5px; line-height: 1.2; }
+.editor .media-badge { display: none; }
+.editor-actions { padding-top: 12px; }
+.auto-list .rule { gap: 6px; }
+.auto-list .chip { margin: 1px 3px 1px 0; font-size: 11.5px; }
+.auto-list .rule-dm { margin-top: 2px; }

@@ -24,7 +24,7 @@ function remember() {
  */
 export async function runFirstRunTour() {
   if (alreadySeen()) return;
-  if (!document.querySelector('#applies_to')) return; // form isn't on screen
+  if (!document.querySelector('#match_type')) return; // form isn't on screen
   remember();
 
   const [{ driver }] = await Promise.all([import('driver.js'), import('driver.js/dist/driver.css')]);
@@ -36,7 +36,7 @@ export async function runFirstRunTour() {
     doneBtnText: 'Got it',
     steps: [
       {
-        element: '#applies_to',
+        element: '.groups',
         popover: {
           title: 'Pick where to listen',
           description:

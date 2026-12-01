@@ -77,9 +77,9 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   // 1. Create an automation for one reel
   await page.getByRole('radio', { name: /Free budget template/ }).click();
   await page.getByLabel('Keywords').fill('budget, link');
-  await page.getByLabel('4. Send them this DM').fill("Hey {username}! Here's the template: https://example.com/budget");
+  await page.getByLabel('Send them this DM').fill("Hey {username}! Here's the template: https://example.com/budget");
   await expect(page.getByLabel('DM preview')).toContainText('Hey @your_follower!');
-  await page.getByLabel(/Also reply publicly/).fill('Sent! Check your DMs 📩');
+  await page.getByLabel(/Public reply/).fill('Sent! Check your DMs 📩');
   await page.getByLabel(/^Name/).fill('Budget reel');
   await page.getByRole('button', { name: 'Create automation' }).click();
 
@@ -146,7 +146,7 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   // 6. Delete
   page.once('dialog', (d) => d.accept());
   await rule.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText(/No automations yet/)).toBeVisible();
+  await expect(page.getByText(/automations yet/)).toBeVisible();
 });
 
 test('validation errors are shown in the form', async ({ page }) => {

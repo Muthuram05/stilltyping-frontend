@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { track } from "../analytics";
 import { api } from "../api";
+import { Icon } from "../icons";
 import {
   mediaLabel,
   mediaThumb,
@@ -12,38 +13,56 @@ import MediaPicker from "./MediaPicker";
 
 const DM_LIMIT = 1000;
 
+export const SCOPES: { id: AppliesTo; label: string; hint: string }[] = [
+  { id: "comments", label: "Comments", hint: "On your reels and posts" },
+  { id: "dms", label: "DMs", hint: "Messages in your inbox" },
+  { id: "both", label: "Both", hint: "Comments and DMs" },
+];
+
 interface Props {
   media: Media[];
   mediaLoading: boolean;
   mediaError: string | null;
   editing: Rule | null;
+  /** Where a new automation listens: the group it was started from. */
+  scope?: AppliesTo;
+  /** The Comments / DMs / Both switch. The dashboard's group tabs already choose it for
+      a new automation, so there it only shows while editing (to move one). */
+  showScope?: boolean;
   onSaved: (rule: Rule) => void | Promise<void>;
   onCancel: () => void;
 }
 
-function initialForm(rule: Rule | null): RuleInput {
+function initialForm(rule: Rule | null, scope: AppliesTo): RuleInput {
   return {
     name: rule?.name ?? "",
     media_id: rule?.media_id ?? null,
     media_label: rule?.media_label ?? null,
     media_thumbnail_url: rule?.media_thumbnail_url ?? null,
     match_type: rule?.match_type ?? "contains",
-    applies_to: rule?.applies_to ?? "comments",
+    applies_to: rule?.applies_to ?? scope,
     keywords: rule?.keywords.join(", ") ?? "",
     dm_message: rule?.dm_message ?? "",
     public_reply: rule?.public_reply ?? "",
   };
 }
 
+/**
+ * The automation editor. Two columns, so the whole thing fits on a laptop screen
+ * without scrolling: left is *when* (where, which reel, which words), right is *what*
+ * (the DM, the optional public reply). One click saves.
+ */
 export default function RuleForm({
   media,
   mediaLoading,
   mediaError,
   editing,
+  scope = "comments",
+  showScope = true,
   onSaved,
   onCancel,
 }: Props) {
-  const [form, setForm] = useState<RuleInput>(() => initialForm(editing));
+  const [form, setForm] = useState<RuleInput>(() => initialForm(editing, scope));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -96,7 +115,7 @@ export default function RuleForm({
         keyword_count: keywords.length,
         has_public_reply: Boolean(form.public_reply.trim()),
       });
-      setForm(initialForm(null));
+      setForm(initialForm(null, form.applies_to));
       await onSaved(saved);
     } catch (err) {
       setError((err as Error).message);
@@ -107,8 +126,6 @@ export default function RuleForm({
 
   const keywordsHidden = form.match_type === "any";
   const showMedia = form.applies_to === "comments";
-  const triggerStep = showMedia ? 3 : 2;
-  const dmStep = showMedia ? 4 : 3;
   const verb =
     form.applies_to === "dms"
       ? "sends you a DM"
@@ -124,137 +141,144 @@ export default function RuleForm({
 
   return (
     <form
+      className="editor"
       onSubmit={submit}
       aria-label={editing ? "Edit automation" : "New automation"}
     >
-      <h2>{editing ? "Edit automation" : "New automation"}</h2>
-
-      <div className="field">
-        <label htmlFor="applies_to">1. Where should this listen?</label>
-        <select
-          id="applies_to"
-          value={form.applies_to}
-          onChange={(e) => pickScope(e.target.value as AppliesTo)}
-        >
-          <option value="comments">Comments on your reels and posts</option>
-          <option value="dms">Direct messages in your inbox</option>
-          <option value="both">Both</option>
-        </select>
-        {!showMedia && (
-          <p className="muted small">
-            DM rules cover every reel, because a DM doesn't arrive under one.
-          </p>
+      <div className="editor-head">
+        <h2>{editing ? "Edit automation" : "New automation"}</h2>
+        {showScope && (
+        <div className="seg" id="applies_to" role="radiogroup" aria-label="Where should this listen?">
+          {SCOPES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="radio"
+              aria-checked={form.applies_to === s.id}
+              title={s.hint}
+              className={form.applies_to === s.id ? "on" : ""}
+              onClick={() => pickScope(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
         )}
       </div>
 
-      {showMedia && (
-        <fieldset className="field">
-          <legend>2. Which reel?</legend>
-          <MediaPicker
-            media={media}
-            loading={mediaLoading}
-            error={mediaError}
-            value={form.media_id}
-            onChange={pickMedia}
-          />
-          {form.media_id && form.media_label && (
-            <p className="muted small">Selected: {form.media_label}</p>
+      <div className="editor-cols">
+        <div className="editor-col">
+          <p className="editor-step"><span>1</span>When</p>
+          {showMedia ? (
+            <fieldset className="field">
+              <legend>Which reel?</legend>
+              <MediaPicker
+                media={media}
+                loading={mediaLoading}
+                error={mediaError}
+                value={form.media_id}
+                onChange={pickMedia}
+              />
+            </fieldset>
+          ) : (
+            <p className="muted small editor-note">
+              DM automations cover your whole inbox, because a DM doesn’t arrive under a reel.
+            </p>
           )}
-        </fieldset>
-      )}
 
-      <div className="field">
-        <label htmlFor="match_type">
-          {triggerStep}. When someone {verb}…
-        </label>
-        <select
-          id="match_type"
-          value={form.match_type}
-          onChange={(e) => set("match_type", e.target.value as MatchType)}
-        >
-          <option value="contains">
-            a {noun} containing any of these words
-          </option>
-          <option value="exact">
-            exactly one of these words (nothing else)
-          </option>
-          <option value="any">anything at all</option>
-        </select>
-      </div>
-
-      {!keywordsHidden && (
-        <div className="field">
-          <label htmlFor="keywords">Keywords</label>
-          <input
-            id="keywords"
-            value={form.keywords}
-            onChange={(e) => set("keywords", e.target.value)}
-            placeholder="link, guide, send"
-            autoComplete="off"
-          />
-          <p className="muted small">
-            Separate with commas. Capital letters, punctuation and emoji are
-            ignored.
-          </p>
-        </div>
-      )}
-
-      <div className="field">
-        <label htmlFor="dm_message">{dmStep}. Send them this DM</label>
-        <textarea
-          id="dm_message"
-          rows={4}
-          maxLength={DM_LIMIT}
-          value={form.dm_message}
-          onChange={(e) => set("dm_message", e.target.value)}
-          placeholder="Hey {username}! Here's the link you asked for 👉 https://example.com"
-        />
-        <div className="row-between small muted">
-          <span>
-            <code>{"{username}"}</code> becomes their @handle.
-          </span>
-          <span>
-            {form.dm_message.length}/{DM_LIMIT}
-          </span>
-        </div>
-      </div>
-
-      {form.dm_message.trim() && (
-        <div className="dm-preview" aria-label="DM preview">
-          <div className="dm-preview-head">
-            Preview, as @{PREVIEW_USERNAME} sees it
+          <div className="field">
+            <label htmlFor="match_type">When someone {verb}…</label>
+            <select
+              id="match_type"
+              value={form.match_type}
+              onChange={(e) => set("match_type", e.target.value as MatchType)}
+            >
+              <option value="contains">
+                a {noun} containing any of these words
+              </option>
+              <option value="exact">
+                exactly one of these words (nothing else)
+              </option>
+              <option value="any">anything at all</option>
+            </select>
           </div>
-          <div className="bubble">{renderMessage(form.dm_message)}</div>
-        </div>
-      )}
 
-      {form.applies_to !== "dms" && (
-        <div className="field">
-          <label htmlFor="public_reply">
-            Also reply publicly under the comment{" "}
-            <span className="muted">(optional)</span>
-          </label>
-          <input
-            id="public_reply"
-            maxLength={300}
-            value={form.public_reply}
-            onChange={(e) => set("public_reply", e.target.value)}
-            placeholder="Sent! Check your DMs 📩"
-          />
-        </div>
-      )}
+          {!keywordsHidden && (
+            <div className="field">
+              <label htmlFor="keywords">Keywords</label>
+              <input
+                id="keywords"
+                value={form.keywords}
+                onChange={(e) => set("keywords", e.target.value)}
+                placeholder="link, price, விலை"
+                autoComplete="off"
+              />
+              <p className="muted small">
+                Separate with commas. Any language works.
+              </p>
+            </div>
+          )}
 
-      <div className="field">
-        <label htmlFor="name">
-          Name <span className="muted">(optional, only you see this)</span>
-        </label>
-        <input
-          id="name"
-          maxLength={80}
-          value={form.name}
-          onChange={(e) => set("name", e.target.value)}
-          placeholder="e.g. Free guide reel"
-        />
+          <div className="field-pair">
+            {form.applies_to !== "dms" && (
+              <div className="field">
+                <label htmlFor="public_reply">
+                  Public reply <span className="muted">(optional)</span>
+                </label>
+                <input
+                  id="public_reply"
+                  maxLength={300}
+                  value={form.public_reply}
+                  onChange={(e) => set("public_reply", e.target.value)}
+                  placeholder="Sent! Check your DMs 📩"
+                />
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="name">
+                Name <span className="muted">(optional)</span>
+              </label>
+              <input
+                id="name"
+                maxLength={80}
+                value={form.name}
+                onChange={(e) => set("name", e.target.value)}
+                placeholder="e.g. Price reel"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="editor-col">
+          <p className="editor-step"><span>2</span>Reply</p>
+          <div className="field">
+            <label htmlFor="dm_message">Send them this DM</label>
+            <textarea
+              id="dm_message"
+              rows={3}
+              maxLength={DM_LIMIT}
+              value={form.dm_message}
+              onChange={(e) => set("dm_message", e.target.value)}
+              placeholder="Hey {username}! Here's the link you asked for 👉 https://example.com"
+            />
+            <div className="row-between small muted">
+              <span>
+                <code>{"{username}"}</code> becomes their @handle
+              </span>
+              <span>
+                {form.dm_message.length}/{DM_LIMIT}
+              </span>
+            </div>
+          </div>
+
+          {form.dm_message.trim() && (
+            <div className="dm-preview" aria-label="DM preview">
+              <div className="dm-preview-head">As @{PREVIEW_USERNAME} sees it</div>
+              <div className="bubble">{renderMessage(form.dm_message)}</div>
+            </div>
+          )}
+
+        </div>
       </div>
 
       {error && (
@@ -263,15 +287,14 @@ export default function RuleForm({
         </p>
       )}
 
-      <div className="actions">
+      <div className="editor-actions">
         <button type="submit" className="btn btn-primary" disabled={saving}>
+          <Icon name="check" size={17} />
           {saving ? "Saving…" : editing ? "Save changes" : "Create automation"}
         </button>
-        {editing && (
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
-            Cancel
-          </button>
-        )}
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          {editing ? "Cancel" : "Clear"}
+        </button>
       </div>
     </form>
   );

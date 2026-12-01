@@ -1,8 +1,13 @@
 import type { Rule } from '../types';
 import { api } from '../api';
+import { Icon } from '../icons';
 
 interface Props {
   rules: Rule[];
+  /** The automation open in the editor, highlighted in the list. */
+  selectedId?: string | null;
+  /** Shown when this group has nothing in it. */
+  emptyText?: string;
   onEdit: (rule: Rule) => void;
   onChanged: () => void | Promise<void>;
   onError: (message: string) => void;
@@ -25,7 +30,8 @@ function trigger(rule: Rule) {
   );
 }
 
-export default function RuleList({ rules, onEdit, onChanged, onError }: Props) {
+/** Compact cards: everything about an automation, and every action, without opening it. */
+export default function RuleList({ rules, selectedId, emptyText, onEdit, onChanged, onError }: Props) {
   async function run(action: () => Promise<unknown>) {
     try {
       await action();
@@ -38,7 +44,9 @@ export default function RuleList({ rules, onEdit, onChanged, onError }: Props) {
   if (rules.length === 0) {
     return (
       <p className="empty">
-        No automations yet. Create your first one, for example keyword <strong>link</strong> → DM your link.
+        {emptyText ?? (
+          <>No automations yet. Create your first one, for example keyword <strong>link</strong> → DM your link.</>
+        )}
       </p>
     );
   }
@@ -46,48 +54,60 @@ export default function RuleList({ rules, onEdit, onChanged, onError }: Props) {
   return (
     <ul className="rules">
       {rules.map((rule) => (
-        <li key={rule.id} className={`rule ${rule.enabled ? '' : 'rule-paused'}`} aria-label={rule.name}>
-          <div className="rule-media">
-            {rule.media_thumbnail_url ? (
-              <img src={rule.media_thumbnail_url} alt="" />
-            ) : (
-              <span>{rule.media_id ? 'Reel' : 'All'}</span>
-            )}
-          </div>
-          <div className="rule-body">
-            <div className="rule-head">
-              <div>
-                <div className="rule-title">
-                  {rule.name}
-                  {!rule.enabled && <span className="tag">Paused</span>}
-                </div>
-                <div className="muted small">
-                  {rule.media_id ? (rule.media_label ?? 'One reel') : 'All reels & posts'} · {rule.sent_count} {rule.sent_count === 1 ? 'DM' : 'DMs'} sent
-                </div>
-              </div>
-            </div>
-            <div className="small rule-trigger">{trigger(rule)}</div>
-            <div className="bubble bubble-sm">{rule.dm_message}</div>
-            {rule.public_reply && <div className="muted small">Public reply: {rule.public_reply}</div>}
-            <div className="rule-actions">
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => run(() => api.setRuleEnabled(rule.id, !rule.enabled))}
-              >
-                {rule.enabled ? 'Pause' : 'Resume'}
-              </button>
-              <button className="btn btn-ghost btn-sm" onClick={() => onEdit(rule)}>
-                Edit
-              </button>
-              <button
-                className="btn btn-danger btn-sm"
-                onClick={() => {
-                  if (window.confirm(`Delete "${rule.name}"?`)) run(() => api.deleteRule(rule.id));
-                }}
-              >
-                Delete
-              </button>
-            </div>
+        <li
+          key={rule.id}
+          className={`rule ${rule.enabled ? '' : 'rule-paused'} ${selectedId === rule.id ? 'rule-selected' : ''}`}
+          aria-label={rule.name}
+        >
+          <button type="button" className="rule-open" onClick={() => onEdit(rule)} aria-label={`Open ${rule.name}`}>
+            <span className="rule-media">
+              {rule.media_thumbnail_url ? (
+                <img src={rule.media_thumbnail_url} alt="" />
+              ) : (
+                <Icon name={rule.applies_to === 'dms' ? 'message' : rule.media_id ? 'video' : 'sparkle'} size={16} />
+              )}
+            </span>
+            <span className="rule-body">
+              <span className="rule-title">
+                {rule.name}
+                {!rule.enabled && <span className="tag">Paused</span>}
+                {rule.public_reply && <span className="tag" title={rule.public_reply}>+ public reply</span>}
+              </span>
+              <span className="muted small">
+                {rule.applies_to === 'dms'
+                  ? 'Your inbox'
+                  : rule.media_id
+                    ? (rule.media_label ?? 'One reel')
+                    : 'All reels & posts'}{' '}
+                · {rule.sent_count} {rule.sent_count === 1 ? 'DM' : 'DMs'} sent
+              </span>
+              <span className="small rule-trigger">{trigger(rule)}</span>
+              <span className="rule-dm">{rule.dm_message}</span>
+            </span>
+          </button>
+          <div className="rule-actions">
+            <button
+              type="button"
+              className={`switch ${rule.enabled ? 'on' : ''}`}
+              aria-pressed={rule.enabled}
+              onClick={() => run(() => api.setRuleEnabled(rule.id, !rule.enabled))}
+            >
+              {rule.enabled ? 'Pause' : 'Resume'}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onEdit(rule)}>
+              Edit
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Delete"
+              title="Delete"
+              onClick={() => {
+                if (window.confirm(`Delete "${rule.name}"?`)) run(() => api.deleteRule(rule.id));
+              }}
+            >
+              <Icon name="trash" size={16} />
+            </button>
           </div>
         </li>
       ))}

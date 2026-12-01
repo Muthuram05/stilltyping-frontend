@@ -117,7 +117,8 @@ describe('dashboard', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'New automation' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#automations');
-    expect(await screen.findAllByRole('radio')).toHaveLength(3); // "All" + 2 reels
+    const reels = await screen.findByRole('radiogroup', { name: 'Which reel?' });
+    expect(within(reels).getAllByRole('radio')).toHaveLength(3); // "All" + 2 reels
   });
 
   it('opens the form from Home', async () => {

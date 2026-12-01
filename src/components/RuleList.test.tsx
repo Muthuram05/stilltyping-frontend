@@ -19,7 +19,7 @@ it('describes each automation', () => {
   const first = screen.getByRole('listitem', { name: 'Free guide' });
   expect(within(first).getByText('All reels & posts', { exact: false })).toBeInTheDocument();
   expect(within(first).getByText('Hi {username}! https://example.com/guide')).toBeInTheDocument();
-  expect(within(first).getByText('Public reply: Check your DMs')).toBeInTheDocument();
+  expect(within(first).getByText('+ public reply')).toBeInTheDocument();
   const second = screen.getByRole('listitem', { name: 'Any' });
   expect(within(second).getByText('Paused')).toBeInTheDocument();
   expect(within(second).getByText('Any comment')).toBeInTheDocument();
