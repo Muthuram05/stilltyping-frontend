@@ -1,42 +1,51 @@
+import { GoogleG, Icon } from '../icons';
+import AuthShell, { Steps } from './AuthShell';
+
+/** An invite link looks like /?ref=CODE. Carried through Google sign-in to the server. */
+export function inviteCode(): string | null {
+  const code = new URLSearchParams(window.location.search).get('ref');
+  return code && /^[A-Za-z0-9]{4,16}$/.test(code) ? code.toUpperCase() : null;
+}
+
 export default function LoginPage() {
+  const ref = inviteCode();
+  const href = ref ? `/auth/google?ref=${encodeURIComponent(ref)}` : '/auth/google';
   return (
-    <main className="login">
-      <div className="login-card">
-        <img src="/favicon.svg" alt="" width={56} height={56} />
-        <h1>StillTyping</h1>
-        <p className="lead">Turn "comment LINK" into an instant DM, automatically.</p>
-        <ol className="steps">
-          <li>
-            <span className="step-num">1</span>
-            <span>
-              Say in your reel: <em>"Comment LINK and I'll send it to you"</em>
-            </span>
-          </li>
-          <li>
-            <span className="step-num">2</span>
-            <span>
-              A follower comments <strong>link</strong>
-            </span>
-          </li>
-          <li>
-            <span className="step-num">3</span>
-            <span>They get your link in their DMs within seconds</span>
-          </li>
-        </ol>
-        <a className="btn btn-ig btn-lg" href="/auth/instagram">
-          Log in with Instagram
-        </a>
-        <p className="hint">
-          Meta runs the next screen. If it asks how to continue, choose{' '}
-          <strong>Continue with Instagram</strong>.
+    <AuthShell>
+      <Steps step={1} />
+      <h1>Sign in to stilltyping</h1>
+      <p className="au-lede">
+        Sign in with Google, then connect the Instagram account you want answered. New here?
+        The same button makes your free account.
+      </p>
+
+      {ref && (
+        <p className="au-invite" role="status">
+          <Icon name="gift" size={18} />
+          <span>
+            <b>You were invited.</b> Once your first reply goes out, you and the shop that
+            invited you both get +500 replies a month.
+          </span>
         </p>
-        <p className="hint">
-          Works with Instagram Business and Creator accounts. We never see your password.
-        </p>
-        <p className="hint">
-          <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a>
-        </p>
-      </div>
-    </main>
+      )}
+
+      <a className="au-google" href={href}>
+        <GoogleG size={20} />
+        Continue with Google
+      </a>
+
+      <p className="au-note">
+        <Icon name="instagram" size={16} />
+        <span>
+          Used “Log in with Instagram” before? Sign in with Google, then connect the same
+          Instagram account. Your automations come with it.
+        </span>
+      </p>
+
+      <p className="au-terms">
+        By continuing, you agree to our <a href="/terms">Terms</a> and{' '}
+        <a href="/privacy">Privacy policy</a>.
+      </p>
+    </AuthShell>
   );
 }

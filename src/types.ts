@@ -6,6 +6,44 @@ export interface Stats {
   failed_7d: number;
 }
 
+export interface Referral {
+  code: string | null;
+  link: string | null;
+  bonus: number;
+  bonus_max: number;
+  per_invite: number;
+  invited: number;
+}
+
+/** The free plan, as the server counts it. */
+export interface Plan {
+  replies_used: number;
+  replies_limit: number;
+  replies_hard_limit: number;
+  replies_base: number;
+  state: 'ok' | 'notice' | 'grace' | 'stopped';
+  resets_at: string;
+  active_automations: number;
+  automations_limit: number;
+  referral: Referral;
+  asked_for_more: boolean;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  name: string | null;
+  picture_url: string | null;
+}
+
+/** Signed in with Google; account is null until Instagram is connected. */
+export interface Session {
+  user: User;
+  account: Me | null;
+}
+
+export type RepliesWanted = '3000' | '5000' | '10000' | 'more';
+
 export interface Me {
   ig_user_id: string;
   analytics_id: string;
@@ -17,6 +55,7 @@ export interface Me {
   webhook_error: string | null;
   token_invalid: boolean;
   stats: Stats;
+  plan: Plan;
 }
 
 export interface Media {

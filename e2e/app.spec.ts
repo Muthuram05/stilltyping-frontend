@@ -5,10 +5,19 @@ import { createHmac, randomUUID } from 'node:crypto';
 const WEBHOOK_SECRET = 'e2e-app-secret';
 const IG_USER_ID = '17841499999999999';
 
+/** Google first, then Instagram (skipped when this person already connected it). */
 async function login(page: Page) {
   await page.goto('/');
-  await page.getByRole('link', { name: 'Log in with Instagram' }).click();
-  await expect(page.getByText('@demo.creator')).toBeVisible();
+  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  const connect = page.getByRole('link', { name: 'Connect Instagram' });
+  const me = page.getByRole('button', { name: 'Account: @demo.creator' });
+  await expect(connect.or(me)).toBeVisible();
+  if (await connect.isVisible()) await connect.click();
+  await expect(me).toBeVisible();
+}
+
+async function openTab(page: Page, name: string) {
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name }).click();
 }
 
 async function deleteAllRules(request: APIRequestContext) {
@@ -52,10 +61,14 @@ async function sentDms(request: APIRequestContext, commentId: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  // A fresh browser is a first-timer, so the walkthrough would open over the form.
+  // It has its own coverage; here it would only sit on top of the clicks.
+  await page.addInitScript(() => localStorage.setItem('stilltyping.tour.v1', 'seen-in-e2e'));
   await login(page);
   await deleteAllRules(page.request);
   await page.reload();
-  await expect(page.getByText(/No automations yet/)).toBeVisible();
+  // Someone with no automations starts on the form
+  await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
 });
 
 test('full flow: create automation, comment, receive DM, pause, edit, delete', async ({ page }) => {
@@ -76,6 +89,7 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   await expect(rule.getByText('budget', { exact: true })).toBeVisible();
 
   // 2. Dry-run the comment tester (the automation only covers reel1)
+  await openTab(page, 'Test');
   await page.getByLabel('What to test').selectOption('reel1');
   await page.getByLabel('Text to test').fill('BUDGET pls 🙏');
   await page.getByRole('button', { name: 'Test', exact: true }).click();
@@ -96,9 +110,11 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   ]);
   await comment(page.request, { id: c1, text: 'Budget please!!', username: 'fan_42', media: 'reel1' });
 
+  await openTab(page, 'Activity');
   await page.getByRole('button', { name: 'Refresh' }).click();
   await expect(page.getByText('@fan_42')).toBeVisible();
   await expect(page.locator('.pill-sent').first()).toHaveText('Sent');
+  await openTab(page, 'Automations');
   await expect(rule).toContainText('1 DM sent');
   expect(await sentDms(page.request, c1)).toHaveLength(1);
 
@@ -120,7 +136,6 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   await expect(page.getByRole('heading', { name: 'Edit automation' })).toBeVisible();
   await page.getByRole('radio', { name: /All reels/ }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByRole('heading', { name: 'New automation' })).toBeVisible();
   await expect(rule).toContainText('All reels & posts');
   const c5 = `c5-${run}`;
   await comment(page.request, { id: c5, text: 'LINK', username: 'fan_46', media: 'reel3' });
@@ -140,17 +155,32 @@ test('validation errors are shown in the form', async ({ page }) => {
 });
 
 test('log out and back in', async ({ page }) => {
+  await openTab(page, 'Account');
   await page.getByRole('button', { name: 'Log out' }).click();
-  await expect(page.getByRole('link', { name: 'Log in with Instagram' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();
   expect((await page.request.get('/api/me')).status()).toBe(401);
   await login(page);
 });
 
-test('a forged login callback is rejected', async ({ page }) => {
+test('a forged sign-in callback is rejected', async ({ page }) => {
+  await openTab(page, 'Account');
   await page.getByRole('button', { name: 'Log out' }).click();
-  await page.goto('/auth/instagram/callback?code=fake-code&state=forged');
-  await expect(page.getByRole('alert')).toContainText('Login expired');
-  await expect(page.getByRole('link', { name: 'Log in with Instagram' })).toBeVisible();
+  await page.goto('/auth/google/callback?code=fake-google&state=forged');
+  await expect(page.getByRole('alert')).toContainText('Sign-in expired');
+  await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();
+});
+
+test('Instagram cannot be connected without signing in first', async ({ page }) => {
+  await openTab(page, 'Account');
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.goto('/auth/instagram');
+  await expect(page.getByRole('alert')).toContainText('Sign in with Google first');
+});
+
+test('the plan meter and invite link are on Home', async ({ page }) => {
+  await openTab(page, 'Home');
+  await expect(page.getByRole('meter', { name: 'Replies used this month' })).toBeVisible();
+  await expect(page.getByLabel('Your invite link')).toHaveValue(/\/\?ref=[A-Z0-9]{8}$/);
 });
 
 test('privacy policy page is public', async ({ page }) => {

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { identify, track } from './analytics';
+import { forgetUser, identify, track } from './analytics';
 import { api, ApiError } from './api';
+import ConnectPage from './components/ConnectPage';
 import Dashboard from './components/Dashboard';
 import LoginPage from './components/LoginPage';
 import { DeletionPage, PrivacyPage, TermsPage } from './components/LegalPages';
-import type { Me } from './types';
+import type { Session } from './types';
 
 type Flash = { kind: 'error' | 'warning'; text: string } | null;
 
@@ -28,17 +29,19 @@ export default function App() {
 
 function Home() {
   const [flash, setFlash] = useState<Flash>(readFlash);
-  const [me, setMe] = useState<Me | null>(null);
-  const [state, setState] = useState<'loading' | 'in' | 'out'>('loading');
+  const [session, setSession] = useState<Session | null>(null);
+  const [state, setState] = useState<'loading' | 'ready' | 'out'>('loading');
 
   useEffect(() => {
     api
-      .me()
-      .then((m) => {
-        setMe(m);
-        setState('in');
-        identify(m);
-        track('dashboard_viewed');
+      .session()
+      .then((s) => {
+        setSession(s);
+        setState('ready');
+        if (s.account) {
+          identify(s.account);
+          track('dashboard_viewed');
+        }
       })
       .catch((err) => {
         if (!(err instanceof ApiError && err.status === 401)) {
@@ -47,6 +50,17 @@ function Home() {
         setState('out');
       });
   }, []);
+
+  function signedOut() {
+    setSession(null);
+    setState('out');
+  }
+
+  async function logout() {
+    await api.logout();
+    forgetUser();
+    signedOut();
+  }
 
   const banner = flash && (
     <div className={`banner banner-${flash.kind}`} role="alert">
@@ -60,7 +74,7 @@ function Home() {
   if (state === 'loading') {
     return <div className="center muted" aria-busy="true">Loading…</div>;
   }
-  if (state === 'out' || !me) {
+  if (state === 'out' || !session) {
     return (
       <>
         {banner}
@@ -68,16 +82,24 @@ function Home() {
       </>
     );
   }
+  if (!session.account) {
+    return (
+      <>
+        {banner}
+        <ConnectPage user={session.user} onLogout={logout} />
+      </>
+    );
+  }
   return (
     <>
       {banner}
       <Dashboard
-        me={me}
-        onMeChange={setMe}
-        onLoggedOut={() => {
-          setMe(null);
-          setState('out');
-        }}
+        user={session.user}
+        me={session.account}
+        onMeChange={(account) => setSession((s) => (s ? { ...s, account } : s))}
+        onLogout={logout}
+        onDisconnected={() => setSession((s) => (s ? { ...s, account: null } : s))}
+        onDeleted={signedOut}
       />
     </>
   );

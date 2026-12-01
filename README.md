@@ -4,7 +4,11 @@ React dashboard for **StillTyping**: when someone comments a keyword (like `link
 Instagram reel, or sends it to you as a DM, they automatically get your reply. The API lives in
 [ca-backend](https://github.com/admin-stilltyping/ca-backend).
 
-- **Log in with Instagram**
+- **Sign in with Google, then connect Instagram** (the account is tied to that sign-in)
+- **Five tabs**: Home (status, reply meter, latest replies, invites), Automations, Test, Activity, Account.
+  On a phone they sit at the bottom of the screen.
+- **The free plan**: reply meter with an 80% notice, a one-time "Need more replies?" question at the
+  limit, invite link (+500 replies a month each), 5-automation limit messages
 - **Create automations**: choose whether it listens on comments, DMs or both; pick a reel or all reels,
   enter keywords, write the DM with a live preview, and optionally add a public reply.
 - **Manage automations**: pause, edit or delete.
@@ -46,9 +50,9 @@ ngrok http 5173        # Instagram needs HTTPS: put this URL in ca-backend's BAS
 
 ```bash
 npm run typecheck
-npm test                     # 27 component tests
+npm test                     # 46 component tests
 
-# End-to-end: real ca-backend + real browser, Instagram faked (desktop + mobile, 12 tests)
+# End-to-end: real ca-backend + real browser, Instagram faked (desktop + mobile, 16 tests)
 git clone https://github.com/admin-stilltyping/ca-backend ../ca-backend
 pip install -r ../ca-backend/requirements.txt
 npx playwright install chromium

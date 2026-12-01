@@ -1,4 +1,4 @@
-import type { Activity, Me, Media, Rule, RuleInput, TestResult } from './types';
+import type { Activity, Me, Media, RepliesWanted, Rule, RuleInput, Session, TestResult } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -26,7 +26,11 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
 }
 
 export const api = {
+  session: () => request<Session>('/api/session'),
   me: () => request<Me>('/api/me'),
+  disconnectInstagram: () => request<void>('/api/instagram', { method: 'DELETE' }),
+  askForMore: (replies_wanted: RepliesWanted, note: string) =>
+    request<void>('/api/plan/interest', { method: 'POST', body: { replies_wanted, note } }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   resubscribe: () => request<Me>('/api/account/resubscribe', { method: 'POST' }),
   deleteAccount: () => request<void>('/api/account', { method: 'DELETE' }),

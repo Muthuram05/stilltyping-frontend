@@ -1,26 +1,47 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { activity, jsonError, loggedInApi, me, mockApi, rule } from './test-utils';
+import { activity, jsonError, loggedInApi, me, mockApi, plan, rule, session } from './test-utils';
 
-describe('logged out', () => {
-  it('shows the Instagram login button', async () => {
-    mockApi({ 'GET /api/me': jsonError(401, 'Not logged in') });
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
+async function openTab(name: string) {
+  const nav = await screen.findByRole('navigation', { name: 'Sections' });
+  await userEvent.click(within(nav).getByRole('link', { name }));
+}
+
+describe('signed out', () => {
+  it('signs in with Google first', async () => {
+    mockApi({ 'GET /api/session': jsonError(401, 'Not logged in') });
     render(<App />);
-    const button = await screen.findByRole('link', { name: 'Log in with Instagram' });
-    expect(button).toHaveAttribute('href', '/auth/instagram');
+    const button = await screen.findByRole('link', { name: 'Continue with Google' });
+    expect(button).toHaveAttribute('href', '/auth/google');
+    expect(screen.getByRole('heading', { name: 'Sign in to stilltyping' })).toBeInTheDocument();
   });
 
-  it('shows login errors passed back from the OAuth callback', async () => {
-    window.history.replaceState(null, '', '/?error=Instagram%20login%20failed');
-    mockApi({ 'GET /api/me': jsonError(401, 'Not logged in') });
+  it('carries an invite code through sign-in', async () => {
+    window.history.replaceState(null, '', '/?ref=abcd2345');
+    mockApi({ 'GET /api/session': jsonError(401, 'Not logged in') });
     render(<App />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Instagram login failed');
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toHaveAttribute(
+      'href',
+      '/auth/google?ref=ABCD2345',
+    );
+    expect(screen.getByText('You were invited.')).toBeInTheDocument();
+  });
+
+  it('shows errors passed back from a sign-in callback', async () => {
+    window.history.replaceState(null, '', '/?error=Google%20sign-in%20failed');
+    mockApi({ 'GET /api/session': jsonError(401, 'Not logged in') });
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Google sign-in failed');
     expect(window.location.search).toBe('');
   });
 
   it('explains when the server is unreachable', async () => {
-    mockApi({ 'GET /api/me': jsonError(500, 'boom') });
+    mockApi({ 'GET /api/session': jsonError(500, 'boom') });
     render(<App />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server: boom');
   });
@@ -41,29 +62,89 @@ describe('logged out', () => {
   });
 });
 
+describe('signed in, Instagram not connected', () => {
+  it('asks to connect Instagram, to this sign-in', async () => {
+    mockApi({ 'GET /api/session': session(null) });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Connect your Instagram' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Connect Instagram' })).toHaveAttribute('href', '/auth/instagram');
+    expect(screen.getAllByText('shop@example.com').length).toBeGreaterThan(0);
+  });
+
+  it('can log out from there', async () => {
+    mockApi({ 'GET /api/session': session(null), 'POST /auth/logout': undefined });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Not you? Log out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
+  });
+});
+
 describe('dashboard', () => {
-  it('shows account, stats, automations and activity', async () => {
+  it('opens on Home: status, plan meter, stats, latest replies and invite', async () => {
     loggedInApi();
     render(<App />);
-    expect(await screen.findByText('@creator')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /@creator is answering/ })).toBeInTheDocument();
     const stats = screen.getByLabelText('Stats');
     expect(within(stats).getByText('42')).toBeInTheDocument();
-    expect(within(stats).getByText('7')).toBeInTheDocument();
-
-    const ruleItem = await screen.findByRole('listitem', { name: 'Free guide' });
-    expect(within(ruleItem).getByText('link')).toBeInTheDocument();
-    expect(within(ruleItem).getByText('12 DMs sent', { exact: false })).toBeInTheDocument();
-
+    expect(screen.getByRole('meter', { name: 'Replies used this month' })).toHaveAttribute('aria-valuenow', '120');
+    expect(screen.getByText('of 1,500')).toBeInTheDocument();
     expect(await screen.findByText('@fan_01')).toBeInTheDocument();
+    expect(screen.getByLabelText('Your invite link')).toHaveValue('https://app.test/?ref=ABCD2345');
+  });
+
+  it('moves between tabs, and keeps the tab in the address', async () => {
+    loggedInApi();
+    render(<App />);
+    await openTab('Automations');
+    expect(window.location.hash).toBe('#automations');
+    const ruleItem = await screen.findByRole('listitem', { name: 'Free guide' });
+    expect(within(ruleItem).getByText('12 DMs sent', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText('1 of 5 switched on. Paused ones don’t count.')).toBeInTheDocument();
+
+    await openTab('Test');
+    expect(screen.getByRole('form', { name: 'Test an automation' })).toBeInTheDocument();
+
+    await openTab('Activity');
+    expect(screen.getByRole('heading', { name: 'Recent activity' })).toBeInTheDocument();
+
+    await openTab('Account');
+    expect(screen.getByText('shop@example.com · Google')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Free plan' })).toBeInTheDocument();
+  });
+
+  it('starts someone new on the automation form', async () => {
+    loggedInApi({ 'GET /api/rules': [] });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'New automation' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#automations');
     expect(await screen.findAllByRole('radio')).toHaveLength(3); // "All" + 2 reels
   });
 
-  it('logs out', async () => {
+  it('opens the form from Home', async () => {
+    loggedInApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New automation' }));
+    expect(await screen.findByRole('heading', { name: 'New automation' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /All automations/ }));
+    expect(await screen.findByRole('listitem', { name: 'Free guide' })).toBeInTheDocument();
+  });
+
+  it('logs out from Account', async () => {
     const api = loggedInApi({ 'POST /auth/logout': undefined });
     render(<App />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Log out' }));
-    expect(await screen.findByRole('link', { name: 'Log in with Instagram' })).toBeInTheDocument();
+    await openTab('Account');
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(api.calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
+  });
+
+  it('disconnects Instagram but stays signed in', async () => {
+    loggedInApi({ 'DELETE /api/instagram': undefined });
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+    render(<App />);
+    await openTab('Account');
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('heading', { name: 'Connect your Instagram' })).toBeInTheDocument();
   });
 
   it('warns when events are not enabled and lets the user retry', async () => {
@@ -78,18 +159,11 @@ describe('dashboard', () => {
     await waitFor(() => expect(screen.queryByText(/events aren't enabled/)).not.toBeInTheDocument());
   });
 
-  it('asks the user to log in again when Instagram has rejected the token', async () => {
-    loggedInApi({ 'GET /api/me': me({ token_invalid: true }) });
-    render(<App />);
-    expect(await screen.findByText(/stopped accepting this connection/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute('href', '/auth/instagram');
-  });
-
-  it('does not offer to re-enable events when only a fresh login would help', async () => {
-    // Re-subscribing sends the same dead token, so that button would fail every time
+  it('asks to connect again when Instagram has rejected the token', async () => {
     loggedInApi({ 'GET /api/me': me({ token_invalid: true, webhook_subscribed: false }) });
     render(<App />);
     expect(await screen.findByText(/stopped accepting this connection/)).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Reconnect' })[0]).toHaveAttribute('href', '/auth/instagram');
     expect(screen.queryByRole('button', { name: 'Enable now' })).not.toBeInTheDocument();
   });
 
@@ -97,38 +171,97 @@ describe('dashboard', () => {
     loggedInApi({ 'GET /api/me': me({ token_expires_at: new Date(Date.now() + 3 * 86_400_000 + 3600_000).toISOString() }) });
     render(<App />);
     expect(await screen.findByText(/expires in 3 day/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Reconnect' })).toHaveAttribute('href', '/auth/instagram');
   });
 
-  it('shows a media loading error without breaking the page', async () => {
+  it('shows a media loading error in the form without breaking it', async () => {
     loggedInApi({ 'GET /api/media': jsonError(502, 'Could not load your reels: Token expired') });
     render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'New automation' }));
     expect(await screen.findByText('Could not load your reels: Token expired')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create automation' })).toBeEnabled();
+  });
+
+  it('shows the automation limit when switching one on', async () => {
+    loggedInApi({
+      'GET /api/rules': [rule({ enabled: false })],
+      'PATCH /api/rules/r1': jsonError(409, 'The free plan runs 5 automations at once. Pause one to switch this on.'),
+    });
+    render(<App />);
+    await openTab('Automations');
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    expect(await screen.findByText(/runs 5 automations at once/)).toBeInTheDocument();
   });
 
   it('deletes the account after confirmation', async () => {
     const api = loggedInApi({ 'DELETE /api/account': undefined });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<App />);
-    const button = await screen.findByRole('button', { name: 'Delete my account & data' });
+    await openTab('Account');
+    const button = screen.getByRole('button', { name: /Delete my account & data/ });
     await userEvent.click(button);
     expect(api.calls.some((c) => c.method === 'DELETE')).toBe(false);
     await userEvent.click(button);
-    expect(await screen.findByRole('link', { name: 'Log in with Instagram' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
   it('refreshes activity and stats', async () => {
     const api = loggedInApi();
     render(<App />);
+    await openTab('Activity');
     await screen.findByText('@fan_01');
     api.routes['GET /api/activity'] = [activity({ id: 2, username: 'new_fan', status: 'failed', error: 'Outside window' })];
     api.routes['GET /api/me'] = me({ stats: { total_sent: 43, sent_7d: 8, failed_7d: 2 } });
-    api.routes['GET /api/rules'] = [rule({ sent_count: 13 })];
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('@new_fan')).toBeInTheDocument();
     expect(screen.getByText('Outside window')).toBeInTheDocument();
-    expect(screen.getByText('43')).toBeInTheDocument();
+  });
+});
+
+describe('the free plan', () => {
+  it('gives notice at 80%', async () => {
+    loggedInApi({ 'GET /api/me': me({ plan: plan({ replies_used: 1250, state: 'notice' }) }) });
+    render(<App />);
+    expect(await screen.findByText(/used 1,250 of 1,500 replies this month/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Need more replies?' })).not.toBeInTheDocument();
+  });
+
+  it('keeps replying past the limit, and asks once whether they need more', async () => {
+    const api = loggedInApi({
+      'GET /api/me': me({ plan: plan({ replies_used: 1620, state: 'grace' }) }),
+      'POST /api/plan/interest': undefined,
+    });
+    render(<App />);
+    expect(await screen.findByText(/Replies keep going until 2,000/)).toBeInTheDocument();
+    const form = screen.getByRole('form', { name: 'Need more replies?' });
+    expect(within(form).getByRole('button', { name: 'Send' })).toBeDisabled();
+    await userEvent.click(within(form).getByRole('radio', { name: '5,000' }));
+    await userEvent.type(within(form).getByLabelText(/Anything else/), 'Festive sale');
+    await userEvent.click(within(form).getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/We’ve noted it/)).toBeInTheDocument();
+    const call = api.calls.find((c) => c.path === '/api/plan/interest');
+    expect(call?.body).toEqual({ replies_wanted: '5000', note: 'Festive sale' });
+  });
+
+  it('does not ask again once answered', async () => {
+    loggedInApi({ 'GET /api/me': me({ plan: plan({ replies_used: 2000, state: 'stopped', asked_for_more: true }) }) });
+    render(<App />);
+    expect(await screen.findByText(/replies are used up/)).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Need more replies?' })).not.toBeInTheDocument();
+  });
+
+  it('shows invite bonus in the meter', async () => {
+    loggedInApi({
+      'GET /api/me': me({
+        plan: plan({
+          replies_limit: 2000,
+          replies_hard_limit: 2500,
+          referral: { code: 'X', link: 'https://app.test/?ref=X', bonus: 500, bonus_max: 2000, per_invite: 500, invited: 1 },
+        }),
+      }),
+    });
+    render(<App />);
+    expect(await screen.findByText(/Includes \+500 from invites/)).toBeInTheDocument();
+    expect(screen.getByText('1 shop counting')).toBeInTheDocument();
   });
 });

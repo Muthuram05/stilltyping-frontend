@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Activity, Me, Media, Rule } from './types';
+import type { Activity, Me, Media, Plan, Rule, Session, User } from './types';
 
 type Handler = unknown | ((body: unknown) => unknown);
 export interface Call {
@@ -31,6 +31,30 @@ export function mockApi(routes: Record<string, Handler>) {
 export const jsonError = (status: number, detail: string) =>
   new Response(JSON.stringify({ detail }), { status, headers: { 'Content-Type': 'application/json' } });
 
+export const plan = (overrides: Partial<Plan> = {}): Plan => ({
+  replies_used: 120,
+  replies_limit: 1500,
+  replies_hard_limit: 2000,
+  replies_base: 1500,
+  state: 'ok',
+  resets_at: '2026-12-31T18:30:00Z',
+  active_automations: 1,
+  automations_limit: 5,
+  referral: { code: 'ABCD2345', link: 'https://app.test/?ref=ABCD2345', bonus: 0, bonus_max: 2000, per_invite: 500, invited: 0 },
+  asked_for_more: false,
+  ...overrides,
+});
+
+export const user = (overrides: Partial<User> = {}): User => ({
+  id: 'u1',
+  email: 'shop@example.com',
+  name: 'Shop Owner',
+  picture_url: null,
+  ...overrides,
+});
+
+export const session = (account: Me | null = me()): Session => ({ user: user(), account });
+
 export const me = (overrides: Partial<Me> = {}): Me => ({
   ig_user_id: '1784',
   analytics_id: 'hashed-1784',
@@ -42,6 +66,7 @@ export const me = (overrides: Partial<Me> = {}): Me => ({
   webhook_error: null,
   token_invalid: false,
   stats: { total_sent: 42, sent_7d: 7, failed_7d: 1 },
+  plan: plan(),
   ...overrides,
 });
 
@@ -88,7 +113,10 @@ export const activity = (overrides: Partial<Activity> = {}): Activity => ({
 
 /** Standard logged-in backend. Override any route per test. */
 export function loggedInApi(overrides: Record<string, Handler> = {}) {
+  const given = overrides['GET /api/me'];
+  const account = given && typeof given === 'object' && !(given instanceof Response) ? (given as Me) : me();
   return mockApi({
+    'GET /api/session': session(account),
     'GET /api/me': me(),
     'GET /api/rules': [rule()],
     'GET /api/media': [reel('reel1'), reel('reel2')],

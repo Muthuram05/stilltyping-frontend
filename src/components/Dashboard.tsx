@@ -1,35 +1,93 @@
 import { useCallback, useEffect, useState } from 'react';
-import { forgetUser } from '../analytics';
+import { track } from '../analytics';
 import { api } from '../api';
+import { daysUntil, timeAgo } from '../format';
+import { Icon, type IconName } from '../icons';
 import { runFirstRunTour } from '../tour';
-import { daysUntil } from '../format';
-import type { Activity, Me, Media, Rule } from '../types';
+import type { Activity, Me, Media, Rule, User } from '../types';
 import ActivityLog from './ActivityLog';
+import { Wordmark } from './AuthShell';
 import CommentTester from './CommentTester';
+import { InviteCard, NeedMore, PlanMeter, planNotice, resetDay } from './Plan';
 import RuleForm from './RuleForm';
 import RuleList from './RuleList';
 
-interface Props {
-  me: Me;
-  onMeChange: (me: Me) => void;
-  onLoggedOut: () => void;
+/* The dashboard is five tabs, one job each, the way an app on a phone is laid out:
+   Home (how tonight is going), Automations, Test, Activity and Account. On a phone the
+   tabs sit at the bottom, under the thumb; on a laptop, in the header. The tab is in the
+   address (#automations), so Back and a refresh keep your place. */
+
+type Tab = 'home' | 'automations' | 'test' | 'activity' | 'account';
+
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'automations', label: 'Automations', icon: 'zap' },
+  { id: 'test', label: 'Test', icon: 'flask' },
+  { id: 'activity', label: 'Activity', icon: 'list' },
+  { id: 'account', label: 'Account', icon: 'user' },
+];
+
+function tabFromHash(): Tab {
+  const id = window.location.hash.slice(1);
+  return TABS.some((t) => t.id === id) ? (id as Tab) : 'home';
 }
 
-export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
+function greeting(now = new Date()): string {
+  const h = now.getHours();
+  if (h < 5) return 'Still up';
+  if (h < 12) return 'Good morning';
+  if (h < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+interface Props {
+  user: User;
+  me: Me;
+  onMeChange: (me: Me) => void;
+  onLogout: () => Promise<void>;
+  onDisconnected: () => void;
+  onDeleted: () => void;
+}
+
+export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnected, onDeleted }: Props) {
+  const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [rules, setRules] = useState<Rule[]>([]);
+  const [rulesLoaded, setRulesLoaded] = useState(false);
   const [media, setMedia] = useState<Media[]>([]);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [mediaLoading, setMediaLoading] = useState(true);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [composing, setComposing] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [resubscribing, setResubscribing] = useState(false);
+  const [firstRun, setFirstRun] = useState(false);
+
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    if (window.location.hash.slice(1) !== next) window.history.pushState(null, '', `#${next}`);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    const sync = () => setTabState(tabFromHash());
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
+
+  const refreshMe = useCallback(async () => onMeChange(await api.me()), [onMeChange]);
 
   const loadRules = useCallback(async () => {
     const fresh = await api.rules();
     setRules(fresh);
+    setRulesLoaded(true);
     return fresh;
   }, []);
+
   const refreshActivity = useCallback(async () => {
     const [items, fresh] = await Promise.all([api.activity(), api.me(), loadRules()]);
     setActivity(items);
@@ -38,9 +96,13 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
 
   useEffect(() => {
     loadRules()
-      // Someone with no automations yet is the one the walkthrough is for
       .then((fresh) => {
-        if (fresh.length === 0) runFirstRunTour();
+        // Someone with nothing set up yet starts on the form, with the walkthrough
+        if (fresh.length === 0) {
+          setTab('automations');
+          setComposing(true);
+          setFirstRun(true);
+        }
       })
       .catch((e) => setError(e.message));
     api.activity().then(setActivity).catch((e) => setError(e.message));
@@ -49,22 +111,11 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
       .then(setMedia)
       .catch((e) => setMediaError(e.message))
       .finally(() => setMediaLoading(false));
-  }, [loadRules]);
+  }, [loadRules, setTab]);
 
-  async function logout() {
-    await api.logout();
-    forgetUser();
-    onLoggedOut();
-  }
-
-  async function deleteAccount() {
-    const ok = window.confirm(
-      'Delete your account and all automations? Auto-DMs stop immediately. This cannot be undone.',
-    );
-    if (!ok) return;
-    await api.deleteAccount();
-    onLoggedOut();
-  }
+  useEffect(() => {
+    if (firstRun && tab === 'automations' && composing) void runFirstRunTour();
+  }, [firstRun, tab, composing]);
 
   async function resubscribe() {
     setResubscribing(true);
@@ -77,139 +128,479 @@ export default function Dashboard({ me, onMeChange, onLoggedOut }: Props) {
     }
   }
 
+  function startNew() {
+    setEditing(null);
+    setComposing(true);
+    setTab('automations');
+  }
+
   const daysLeft = daysUntil(me.token_expires_at);
+  const notice = planNotice(me.plan);
+  const active = rules.filter((r) => r.enabled).length;
+  const answering = me.webhook_subscribed && !me.token_invalid && me.plan.state !== 'stopped' && active > 0;
+  const firstName = (user.name ?? '').split(' ')[0] || me.username;
 
   return (
     <div className="app">
+      <a className="skip" href="#panel">
+        Skip to content
+      </a>
       <header className="topbar">
-        <div className="brand">
-          <img src="/favicon.svg" alt="" width={28} height={28} />
-          <span>StillTyping</span>
-        </div>
-        <div className="account">
+        <Wordmark />
+        <nav className="tabs" aria-label="Sections">
+          {TABS.map((t) => (
+            <a
+              key={t.id}
+              href={`#${t.id}`}
+              className={tab === t.id ? 'on' : ''}
+              aria-current={tab === t.id ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                if (t.id === 'automations' && tab === 'automations') {
+                  setComposing(false);
+                  setEditing(null);
+                }
+                setTab(t.id);
+              }}
+            >
+              <Icon name={t.icon} size={19} />
+              <span>{t.label}</span>
+            </a>
+          ))}
+        </nav>
+        <button className="me-chip" onClick={() => setTab('account')} aria-label={`Account: @${me.username}`}>
           {me.profile_picture_url ? (
             <img className="avatar" src={me.profile_picture_url} alt="" />
           ) : (
             <span className="avatar avatar-fallback">{me.username.slice(0, 1).toUpperCase()}</span>
           )}
           <span className="username">@{me.username}</span>
-          <button className="btn btn-ghost btn-sm" onClick={logout}>
-            Log out
-          </button>
-        </div>
+        </button>
       </header>
 
-      {/* A rejected token cannot be repaired from here, and re-enabling would send the
-          same dead token again — so that banner is replaced rather than shown alongside. */}
-      {me.token_invalid ? (
-        <div className="banner banner-error" role="alert">
-          <span>
-            Instagram has stopped accepting this connection, so nothing is being answered. Log in
-            again to start it up.
-          </span>
-          <a className="btn btn-sm btn-primary" href="/auth/instagram">
-            Reconnect
-          </a>
-        </div>
-      ) : (
-        !me.webhook_subscribed && (
+      <div className="banners">
+        {/* A rejected token cannot be repaired from here, and re-enabling would send the
+            same dead token again — so that banner is replaced rather than shown alongside. */}
+        {me.token_invalid ? (
+          <div className="banner banner-error" role="alert">
+            <span>
+              Instagram has stopped accepting this connection, so nothing is being answered.
+              Connect again to start it up.
+            </span>
+            <a className="btn btn-sm btn-primary" href="/auth/instagram">
+              Reconnect
+            </a>
+          </div>
+        ) : (
+          !me.webhook_subscribed && (
+            <div className="banner banner-warning" role="alert">
+              <span>
+                Comment and DM events aren't enabled for your account yet, so nothing will be
+                answered.
+                {me.webhook_error && <span className="muted"> ({me.webhook_error})</span>}
+              </span>
+              <button className="btn btn-sm btn-primary" onClick={resubscribe} disabled={resubscribing}>
+                {resubscribing ? 'Enabling…' : 'Enable now'}
+              </button>
+            </div>
+          )
+        )}
+        {daysLeft <= 7 && (
           <div className="banner banner-warning" role="alert">
             <span>
-              Comment and DM events aren't enabled for your account yet, so nothing will be
-              answered.
-              {me.webhook_error && <span className="muted"> ({me.webhook_error})</span>}
+              {daysLeft < 0
+                ? 'Your Instagram connection has expired. Connect again to keep replying.'
+                : `Your Instagram connection expires in ${daysLeft} day(s). Connect again to renew it.`}
             </span>
-            <button className="btn btn-sm btn-primary" onClick={resubscribe} disabled={resubscribing}>
-              {resubscribing ? 'Enabling…' : 'Enable now'}
+            <a className="btn btn-sm btn-primary" href="/auth/instagram">
+              Reconnect
+            </a>
+          </div>
+        )}
+        {notice && (
+          <div className={`banner banner-${notice.kind}`} role="status">
+            <span>{notice.text}</span>
+          </div>
+        )}
+        {error && (
+          <div className="banner banner-error" role="alert">
+            <span>{error}</span>
+            <button className="banner-close" aria-label="Dismiss" onClick={() => setError(null)}>
+              ×
             </button>
           </div>
-        )
-      )}
-      {daysLeft <= 7 && (
-        <div className="banner banner-warning" role="alert">
-          <span>
-            {daysLeft < 0
-              ? 'Your Instagram connection has expired. Log in again to keep sending DMs.'
-              : `Your Instagram connection expires in ${daysLeft} day(s). Log in again to renew it.`}
-          </span>
-          <a className="btn btn-sm btn-primary" href="/auth/instagram">
-            Reconnect
-          </a>
-        </div>
-      )}
-      {error && (
-        <div className="banner banner-error" role="alert">
-          <span>{error}</span>
-          <button className="banner-close" aria-label="Dismiss" onClick={() => setError(null)}>
-            ×
-          </button>
-        </div>
-      )}
+        )}
+      </div>
 
-      <section className="stats" aria-label="Stats">
-        <Stat label="DMs sent (all time)" value={me.stats.total_sent} />
-        <Stat label="Sent last 7 days" value={me.stats.sent_7d} />
-        <Stat label="Failed last 7 days" value={me.stats.failed_7d} tone={me.stats.failed_7d ? 'bad' : undefined} />
-        <Stat label="Active automations" value={rules.filter((r) => r.enabled).length} />
-      </section>
+      <main id="panel" className="panel-area" aria-label={TABS.find((t) => t.id === tab)!.label}>
+        {tab === 'home' && (
+          <>
+            <section className="hello">
+              <div>
+                <p className="eyebrow">{greeting()}, {firstName}</p>
+                <h1>
+                  {answering ? (
+                    <>
+                      <span className="dot dot-ok" aria-hidden="true" />@{me.username} is answering.
+                    </>
+                  ) : (
+                    <>
+                      <span className="dot dot-off" aria-hidden="true" />@{me.username} isn’t answering yet.
+                    </>
+                  )}
+                </h1>
+                <p className="muted">
+                  {active} of {me.plan.automations_limit} automations on ·{' '}
+                  {me.plan.replies_used.toLocaleString('en-IN')} replies this month
+                </p>
+              </div>
+              <div className="quick">
+                <button className="btn btn-primary" onClick={startNew}>
+                  <Icon name="plus" size={18} />
+                  New automation
+                </button>
+                <button className="btn btn-ghost" onClick={() => setTab('test')}>
+                  <Icon name="flask" size={18} />
+                  Test a comment
+                </button>
+              </div>
+            </section>
 
-      <main className="layout">
-        <section className="panel">
-          <RuleForm
-            key={editing?.id ?? 'new'}
-            media={media}
-            mediaLoading={mediaLoading}
-            mediaError={mediaError}
-            editing={editing}
-            onSaved={async () => {
-              setEditing(null);
-              await loadRules();
-            }}
-            onCancel={() => setEditing(null)}
+            <div className="home-grid">
+              <div className="stack">
+                <PlanMeter plan={me.plan} />
+                <NeedMore plan={me.plan} onAnswered={() => void refreshMe().catch(() => {})} />
+                <section className="card" aria-label="Stats">
+                  <div className="stats">
+                    <Stat label="Sent, last 7 days" value={me.stats.sent_7d} />
+                    <Stat label="Failed, last 7 days" value={me.stats.failed_7d} tone={me.stats.failed_7d ? 'bad' : undefined} />
+                    <Stat label="Sent, all time" value={me.stats.total_sent} />
+                    <Stat label="Automations on" value={active} of={me.plan.automations_limit} />
+                  </div>
+                </section>
+              </div>
+              <div className="stack">
+                <section className="card" aria-labelledby="recent-title">
+                  <div className="card-head">
+                    <h2 id="recent-title">Latest replies</h2>
+                    <button className="link" onClick={() => setTab('activity')}>
+                      See all <Icon name="chevronRight" size={15} />
+                    </button>
+                  </div>
+                  {activity.length === 0 ? (
+                    <p className="empty">Nothing yet. Replies show up here the moment they go out.</p>
+                  ) : (
+                    <ul className="mini-log">
+                      {activity.slice(0, 4).map((a) => (
+                        <li key={a.id}>
+                          <span className={`pill pill-${a.status}`}>{a.status === 'sent' ? 'Sent' : 'Failed'}</span>
+                          <span className="mini-text">
+                            <b>@{a.username ?? 'unknown'}</b> “{a.comment_text}”
+                          </span>
+                          <time className="muted small" dateTime={a.created_at}>
+                            {timeAgo(a.created_at)}
+                          </time>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+                <InviteCard plan={me.plan} />
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === 'automations' && (
+          <>
+            <div className="tab-head">
+              <div>
+                <h1>Automations</h1>
+                <p className="muted">
+                  {active} of {me.plan.automations_limit} switched on. Paused ones don’t count.
+                </p>
+              </div>
+              {!composing && (
+                <button className="btn btn-primary" onClick={startNew}>
+                  <Icon name="plus" size={18} />
+                  New automation
+                </button>
+              )}
+            </div>
+            {composing || editing ? (
+              <section className="card card-form">
+                {rules.length > 0 && (
+                  <button
+                    className="link back"
+                    onClick={() => {
+                      setComposing(false);
+                      setEditing(null);
+                    }}
+                  >
+                    <Icon name="chevronLeft" size={16} /> All automations
+                  </button>
+                )}
+                <RuleForm
+                  key={editing?.id ?? 'new'}
+                  media={media}
+                  mediaLoading={mediaLoading}
+                  mediaError={mediaError}
+                  editing={editing}
+                  onSaved={async () => {
+                    setEditing(null);
+                    setComposing(false);
+                    setFirstRun(false);
+                    await loadRules();
+                    await refreshMe().catch(() => {});
+                  }}
+                  onCancel={() => {
+                    setEditing(null);
+                    setComposing(rules.length === 0);
+                  }}
+                />
+              </section>
+            ) : (
+              <section className="card" aria-label="Your automations">
+                {rulesLoaded && (
+                  <RuleList
+                    rules={rules}
+                    onEdit={(rule) => {
+                      setEditing(rule);
+                      setComposing(true);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    onChanged={async () => {
+                      await loadRules();
+                      await refreshMe().catch(() => {});
+                    }}
+                    onError={setError}
+                  />
+                )}
+              </section>
+            )}
+          </>
+        )}
+
+        {tab === 'test' && (
+          <>
+            <div className="tab-head">
+              <div>
+                <h1>Test</h1>
+                <p className="muted">Type what a follower might write. Nothing is sent.</p>
+              </div>
+            </div>
+            <div className="two-col">
+              <section className="card">
+                <CommentTester media={media} />
+              </section>
+              <aside className="card card-tips" aria-label="Tips">
+                <h2>Good to know</h2>
+                <ul>
+                  <li><Icon name="check" size={16} />Capital letters, punctuation and emoji are ignored.</li>
+                  <li><Icon name="check" size={16} />A keyword matches a whole word: “link” answers “LINK pls!”, not “linkedin”.</li>
+                  <li><Icon name="check" size={16} />Tamil, Hindi, Malayalam, Kannada and Telugu match the same way as English.</li>
+                  <li><Icon name="check" size={16} />Paused automations never match.</li>
+                </ul>
+              </aside>
+            </div>
+          </>
+        )}
+
+        {tab === 'activity' && (
+          <>
+            <div className="tab-head">
+              <div>
+                <h1>Activity</h1>
+                <p className="muted">Every reply sent, and every one that failed. Refreshes every 30 seconds.</p>
+              </div>
+            </div>
+            <section className="card">
+              <ActivityLog items={activity} onRefresh={refreshActivity} />
+            </section>
+          </>
+        )}
+
+        {tab === 'account' && (
+          <AccountTab
+            user={user}
+            me={me}
+            active={active}
+            onLogout={onLogout}
+            onDisconnected={onDisconnected}
+            onDeleted={onDeleted}
+            onError={setError}
           />
-        </section>
-
-        <div className="stack">
-          <section className="panel">
-            <h2>Your automations</h2>
-            <RuleList
-              rules={rules}
-              onEdit={(rule) => {
-                setEditing(rule);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onChanged={async () => {
-                await loadRules();
-              }}
-              onError={setError}
-            />
-          </section>
-
-          <section className="panel">
-            <CommentTester media={media} />
-          </section>
-
-          <section className="panel">
-            <ActivityLog items={activity} onRefresh={refreshActivity} />
-          </section>
-        </div>
+        )}
       </main>
 
       <footer className="footer">
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms of service</a>
-        <button className="link-danger" onClick={deleteAccount}>
-          Delete my account &amp; data
-        </button>
+        <a href="https://stilltyping.in/support">Support</a>
       </footer>
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone?: 'bad' }) {
+function AccountTab({
+  user,
+  me,
+  active,
+  onLogout,
+  onDisconnected,
+  onDeleted,
+  onError,
+}: {
+  user: User;
+  me: Me;
+  active: number;
+  onLogout: () => Promise<void>;
+  onDisconnected: () => void;
+  onDeleted: () => void;
+  onError: (message: string) => void;
+}) {
+  async function disconnect() {
+    const ok = window.confirm(
+      `Disconnect @${me.username}? Replies stop immediately, and its automations and activity are deleted. You stay signed in.`,
+    );
+    if (!ok) return;
+    try {
+      await api.disconnectInstagram();
+      track('instagram_disconnected');
+      onDisconnected();
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  async function deleteAccount() {
+    const ok = window.confirm(
+      'Delete your account and all automations? Auto-DMs stop immediately. This cannot be undone.',
+    );
+    if (!ok) return;
+    try {
+      await api.deleteAccount();
+      onDeleted();
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  }
+
+  const status = me.token_invalid
+    ? { cls: 'pill-failed', text: 'Needs reconnecting' }
+    : me.webhook_subscribed
+      ? { cls: 'pill-sent', text: 'Connected' }
+      : { cls: 'pill-warn', text: 'Events off' };
+
+  return (
+    <>
+      <div className="tab-head">
+        <div>
+          <h1>Account</h1>
+          <p className="muted">Your sign-in, your Instagram connection and your plan.</p>
+        </div>
+      </div>
+      <div className="two-col">
+        <div className="stack">
+          <section className="card" aria-labelledby="ig-title">
+            <h2 id="ig-title">Instagram</h2>
+            <div className="acct-row">
+              {me.profile_picture_url ? (
+                <img className="avatar avatar-lg" src={me.profile_picture_url} alt="" />
+              ) : (
+                <span className="avatar avatar-lg avatar-fallback">{me.username.slice(0, 1).toUpperCase()}</span>
+              )}
+              <div className="acct-id">
+                <b>@{me.username}</b>
+                {me.name && <span className="muted small">{me.name}</span>}
+              </div>
+              <span className={`pill ${status.cls}`}>{status.text}</span>
+            </div>
+            <div className="actions">
+              <a className="btn btn-ghost btn-sm" href="/auth/instagram">
+                <Icon name="refresh" size={15} />
+                Reconnect
+              </a>
+              <button className="btn btn-danger btn-sm" onClick={disconnect}>
+                Disconnect
+              </button>
+            </div>
+          </section>
+
+          <section className="card" aria-labelledby="signin-title">
+            <h2 id="signin-title">Sign-in</h2>
+            <div className="acct-row">
+              {user.picture_url ? (
+                <img className="avatar avatar-lg" src={user.picture_url} alt="" referrerPolicy="no-referrer" />
+              ) : (
+                <span className="avatar avatar-lg avatar-fallback">{user.email.slice(0, 1).toUpperCase()}</span>
+              )}
+              <div className="acct-id">
+                <b>{user.name ?? user.email}</b>
+                <span className="muted small">{user.email} · Google</span>
+              </div>
+            </div>
+            <div className="actions">
+              <button className="btn btn-ghost btn-sm" onClick={() => void onLogout()}>
+                <Icon name="logout" size={15} />
+                Log out
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div className="stack">
+          <section className="card" aria-labelledby="plan-title">
+            <div className="card-head">
+              <h2 id="plan-title">Free plan</h2>
+              <span className="pill pill-sent">Every feature</span>
+            </div>
+            <ul className="plan-list">
+              <li>
+                <span>Replies this month</span>
+                <b>
+                  {me.plan.replies_used.toLocaleString('en-IN')} / {me.plan.replies_limit.toLocaleString('en-IN')}
+                </b>
+              </li>
+              <li>
+                <span>Automations switched on</span>
+                <b>
+                  {active} / {me.plan.automations_limit}
+                </b>
+              </li>
+              <li>
+                <span>Instagram accounts</span>
+                <b>1 / 1</b>
+              </li>
+              <li>
+                <span>Count resets</span>
+                <b>{resetDay(me.plan)}</b>
+              </li>
+            </ul>
+          </section>
+          <InviteCard plan={me.plan} />
+          <section className="card card-quiet">
+            <h2>Delete everything</h2>
+            <p className="small muted">
+              Removes your sign-in, the Instagram connection, every automation and the activity log.
+            </p>
+            <button className="link-danger" onClick={deleteAccount}>
+              <Icon name="trash" size={15} /> Delete my account &amp; data
+            </button>
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Stat({ label, value, tone, of }: { label: string; value: number; tone?: 'bad'; of?: number }) {
   return (
     <div className="stat">
-      <div className={`stat-value ${tone === 'bad' ? 'text-bad' : ''}`}>{value.toLocaleString()}</div>
+      <div className={`stat-value ${tone === 'bad' ? 'text-bad' : ''}`}>
+        {value.toLocaleString('en-IN')}
+        {of !== undefined && <small> / {of}</small>}
+      </div>
       <div className="stat-label">{label}</div>
     </div>
   );
