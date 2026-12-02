@@ -26,8 +26,8 @@ React 19 · TypeScript · Vite · Vitest + Testing Library · Playwright
 The browser only ever talks to the frontend's own domain:
 
 - **Local dev:** Vite forwards `/api`, `/auth`, `/webhook` to `http://localhost:8000` (set `BACKEND_URL` to change).
-- **Production (Netlify):** `npm run build` writes `dist/_redirects`, which makes Netlify forward the same
-  paths to `BACKEND_URL`.
+- **Production (Cloudflare Workers):** [`worker/index.js`](worker/index.js) forwards the same paths
+  (plus `/healthz`) to `BACKEND_URL`, set in [`wrangler.jsonc`](wrangler.jsonc); everything else is served from `dist`.
 
 Because of this, the login cookie is first-party and works in every browser. No CORS is needed.
 
@@ -39,12 +39,12 @@ npm run dev            # http://localhost:5173, needs ca-backend running on :800
 ngrok http 5173        # Instagram needs HTTPS: put this URL in ca-backend's BASE_URL and open it
 ```
 
-## Deploy free on Netlify
+## Deploy on Cloudflare Workers
 
-1. **Add new site → Import from Git →** this repo. [`netlify.toml`](netlify.toml) sets the build.
-2. **Site settings → Environment variables:** set `BACKEND_URL` = your ca-backend URL
-   (e.g. `https://ca-backend.onrender.com`) and redeploy.
-3. Use the Netlify URL as ca-backend's `BASE_URL`, and in the Meta app settings (see ca-backend's README).
+1. **Workers & Pages → Create → Import a repository →** this repo. Build command `npm run build`;
+   deploy command `npx wrangler deploy` (uses [`wrangler.jsonc`](wrangler.jsonc)).
+2. `BACKEND_URL` in `wrangler.jsonc` must be the real ca-backend service URL.
+3. Use the Worker's domain as ca-backend's `BASE_URL`, and in the Meta app settings (see ca-backend's README).
 
 ## Tests
 
@@ -71,5 +71,5 @@ src/
   api.ts, types.ts     typed API client
   components/          Dashboard, RuleForm, MediaPicker, RuleList, CommentTester, ActivityLog, LegalPages
 e2e/app.spec.ts        Playwright tests
-scripts/write-redirects.mjs   Netlify proxy rules
+worker/index.js        Cloudflare Worker: proxies /api, /auth, /webhook to the backend
 ```

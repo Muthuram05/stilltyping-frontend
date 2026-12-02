@@ -2,8 +2,17 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ca-frontend",
   "compatibility_date": "2026-11-29",
+  // Forwards /api, /auth, /webhook and /healthz to the backend; serves the app otherwise.
+  "main": "worker/index.js",
+  "vars": {
+    // The real Render service. A bare ca-backend.onrender.com belongs to someone else.
+    "BACKEND_URL": "https://ca-backend-elp9.onrender.com"
+  },
   "assets": {
     "directory": "dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Without this, the SPA fallback answers /api/* with index.html before the Worker runs.
+    "run_worker_first": ["/api/*", "/auth/*", "/webhook", "/healthz"]
   }
 }

@@ -17,6 +17,12 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
   if (res.status === 204) return undefined as T;
+  const isJson = (res.headers.get('Content-Type') ?? '').includes('application/json');
+  if (res.ok && !isJson) {
+    // The host answered instead of the backend (e.g. the app's index.html): treating that
+    // as an empty object would crash later on a missing field.
+    throw new ApiError('The server is not reachable right now. Please try again shortly.', 502);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = typeof data.detail === 'string' ? data.detail : `Request failed (${res.status})`;

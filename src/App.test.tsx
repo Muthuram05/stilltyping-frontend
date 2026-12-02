@@ -46,6 +46,17 @@ describe('signed out', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server: boom');
   });
 
+  it('does not crash when the host answers with the app page instead of the API', async () => {
+    // A host misconfiguration once served index.html for /api/session with a 200, and the
+    // app crashed reading session.user.email.
+    mockApi({
+      'GET /api/session': new Response('<!doctype html>', { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    });
+    render(<App />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the server');
+    expect(screen.getByRole('link', { name: 'Continue with Google' })).toBeInTheDocument();
+  });
+
   it('renders the legal pages', () => {
     window.history.replaceState(null, '', '/deletion?code=abc123');
     const { unmount } = render(<App />);
