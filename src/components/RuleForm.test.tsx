@@ -367,3 +367,37 @@ it('measures that a rule was made without sending what is in it', async () => {
   expect(sent).not.toContain('price');
   expect(sent).not.toContain('course');
 });
+
+it('adds the usual ways to ask in all six languages with one tap, and each can be removed', async () => {
+  const { user, step } = setup();
+  await step('Trigger');
+  await user.type(screen.getByLabelText('Keywords'), 'price');
+  await user.click(screen.getByRole('button', { name: 'Price' }));
+  const box = screen.getByLabelText('Keywords') as HTMLInputElement;
+  // Kept what was typed, added the rest once, including words typed in English letters
+  expect(box.value.startsWith('price, cost')).toBe(true);
+  for (const word of ['விலை', 'कीमत', 'വില', 'ಬೆಲೆ', 'ధర', 'evlo', 'kitne ka']) expect(box.value).toContain(word);
+  expect(box.value.match(/\bprice\b/g)).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Price' })).toBeDisabled();
+  expect(screen.getByText(/Covers English, Tamil, Hindi, Malayalam, Kannada, Telugu/)).toBeInTheDocument();
+  expect(screen.getByText(/விலை matches விலையை/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Remove evlo' }));
+  expect(box.value).not.toContain('evlo');
+  expect(screen.getByRole('button', { name: 'Price' })).toBeEnabled();
+});
+
+it('"Try it" understands endings and spelling variants, like the server', async () => {
+  const { user, step, next } = setup();
+  await step('Trigger');
+  await user.type(screen.getByLabelText('Keywords'), 'விலை, कीमत');
+  await next();
+  await user.type(screen.getByLabelText('Send them this DM'), '499');
+  await next();
+  const box = within(screen.getByRole('region', { name: 'Try it' }));
+  await user.type(box.getByLabelText('Try a comment'), 'விலையை சொல்லுங்க');
+  expect(box.getByText(/This automation answers it/)).toBeInTheDocument();
+  await user.clear(box.getByLabelText('Try a comment'));
+  await user.type(box.getByLabelText('Try a comment'), 'क़ीमत?');
+  expect(box.getByText(/This automation answers it/)).toBeInTheDocument();
+});

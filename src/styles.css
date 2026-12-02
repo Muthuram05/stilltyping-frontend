@@ -723,3 +723,25 @@ select:hover { border-color: var(--ink); }
   .groups { flex-wrap: wrap; }
   .groups button { flex: 1 1 40%; }
 }
+
+/* ---------- languages: keyword packs, removable chips ---------- */
+.packs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.packs-label { flex-basis: 100%; font-size: 12.5px; font-weight: 700; color: var(--body); }
+.pack { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 3px 11px; border: 1px dashed var(--line-2); border-radius: 999px; background: #fff; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--violet-deep); cursor: pointer; }
+.pack:hover:not(:disabled) { border-style: solid; border-color: var(--violet); background: var(--lav-50); }
+.pack-done, .pack:disabled { border-style: solid; border-color: #bfe3d0; background: #e4f4ec; color: var(--ok); cursor: default; }
+ul.kw-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; max-height: 112px; overflow-y: auto; }
+.chip-x { display: inline-flex; align-items: center; gap: 2px; padding-right: 3px; }
+.chip-x button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.chip-x button:hover { background: #fdecf1; color: var(--bad); }
+.editor .field .kw-langs { margin-top: 6px; }
+
+/* ---------- spam control beside the automations ---------- */
+.spam-panel { margin-top: 10px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.spam-panel summary { display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; list-style: none; color: var(--violet-deep); }
+.spam-panel summary::-webkit-details-marker { display: none; }
+.spam-panel summary span { display: grid; flex: 1; min-width: 0; color: var(--ink); font-size: 14px; }
+.spam-panel summary small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spam-panel summary > svg:last-child { color: var(--muted); transition: transform .16s ease; }
+.spam-panel[open] summary > svg:last-child { transform: rotate(90deg); }
+.spam-panel > p, .spam-panel > form { margin: 0; padding: 0 14px 12px; }

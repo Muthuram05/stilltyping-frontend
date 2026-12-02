@@ -72,3 +72,39 @@ describe('collisions', () => {
     expect(collisions(r({ name: 'n', keywords: ['link'] }), [{ ...older, enabled: false }])).toEqual([]);
   });
 });
+
+// The same cases as ca-backend tests/test_languages.py: the editor and the server must agree.
+describe('the six languages', () => {
+  const m = (kw: string, text: string, match_type: 'contains' | 'exact' = 'contains') =>
+    findMatching([r({ name: 'k', keywords: [normalize(kw)], match_type })], null, text, 'comment') !== null;
+
+  it.each([
+    ['விலை', 'விலையை சொல்லுங்க'],
+    ['விலை', 'விலைக்கு எவ்வளவு'],
+    ['விலை', 'விலைஎன்ன?'],
+    ['വില', 'വിലയെത്ര?'],
+    ['വില', 'ഇതിന്റെ വിലയെന്താ'],
+    ['ಬೆಲೆ', 'ಬೆಲೆಗೆ ಎಷ್ಟು'],
+    ['ధర', 'ధరలు ఎంత'],
+    ['விலை என்ன', 'விலையை என்னங்க'],
+    ['कीमत', 'क़ीमत क्या है'],
+    ['क़ीमत', 'कीमत बताओ'],
+    ['कहां', 'कहाँ मिलेगा'],
+    ['എന്റെ', 'എന്‍റെ ഓർഡർ'],
+    ['ഓർഡർ', 'ഓര്‍ഡര്‍ ചെയ്യാം'],
+    ['ലിങ്ക്', 'ലിങ്ക്‌ വേണം'],
+  ])('%s matches %s', (kw, text) => expect(m(kw, text)).toBe(true));
+
+  it.each([
+    ['വില', 'വിലാസം അയക്കൂ'],
+    ['ధర', 'ధరించండి'],
+    ['दाम', 'दामाद'],
+    ['link', 'linkedin profile'],
+    ['ல', 'லிங்க்'],
+  ])('%s does not match %s', (kw, text) => expect(m(kw, text)).toBe(false));
+
+  it('exact stays exact', () => {
+    expect(m('விலை', 'விலை!', 'exact')).toBe(true);
+    expect(m('விலை', 'விலையை', 'exact')).toBe(false);
+  });
+});

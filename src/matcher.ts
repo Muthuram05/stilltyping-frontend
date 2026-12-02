@@ -19,10 +19,27 @@ export function sourcesOf(appliesTo: AppliesTo): Source[] {
   return (Object.keys(LISTENERS) as Source[]).filter((s) => LISTENERS[s].includes(appliesTo));
 }
 
-/** Lowercase, drop punctuation and emoji, collapse spaces. Letters in any script stay. */
+/** Characters that change how a word is typed but not which word it is (see the server). */
+const SAME_WORD: Record<string, string> = {
+  '\u200c': '', // zero-width non-joiner
+  '\u200d': '', // zero-width joiner: old-style Malayalam chillu letters
+  '\u00ad': '', // soft hyphen
+  '\u093c': '', // Devanagari nukta: क़ीमत = कीमत
+  '\u0901': '\u0902', // chandrabindu typed as anusvara: कहाँ = कहां
+  '\u0d7a': '\u0d23\u0d4d', // Malayalam atomic chillus, written the old way
+  '\u0d7b': '\u0d28\u0d4d',
+  '\u0d7c': '\u0d30\u0d4d',
+  '\u0d7d': '\u0d32\u0d4d',
+  '\u0d7e': '\u0d33\u0d4d',
+  '\u0d7f': '\u0d15\u0d4d',
+};
+const SAME_WORD_RE = new RegExp(`[${Object.keys(SAME_WORD).join('')}]`, 'g');
+
+/** Lowercase, drop punctuation and emoji, collapse spaces, fold spelling variants. */
 export function normalize(text: string | null | undefined): string {
   return (text ?? '')
     .normalize('NFKC')
+    .replace(SAME_WORD_RE, (c) => SAME_WORD[c])
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]/gu, ' ')
     .split(/\s+/)
@@ -47,16 +64,36 @@ export interface MatchRule {
   created_at: string;
 }
 
-const padded = (s: string) => ` ${s} `;
-/** Does the phrase `inner` appear in `outer` as whole words? */
-const hasPhrase = (outer: string, inner: string) => padded(outer).includes(padded(inner));
+/* Tamil, Telugu, Kannada and Malayalam glue endings onto words: விலை is also விலையை.
+   There a keyword also matches a word starting with it, if the next letter starts a new
+   syllable; a vowel sign next means another word (വില, price, is not വിലാസം, address). */
+const ENDINGS_SCRIPT = /[\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F]$/u;
+const takesEndings = (word: string) =>
+  ENDINGS_SCRIPT.test(word) && (word.match(/\p{Lo}/gu)?.length ?? 0) >= 2;
+
+export function wordMatches(word: string, keyword: string): boolean {
+  if (word === keyword) return true;
+  return word.startsWith(keyword) && takesEndings(keyword) && !/\p{M}/u.test(word[keyword.length]);
+}
+
+/** Is the (normalized) phrase `inner` in the (normalized) text `outer`, as whole words? */
+export function hasPhrase(outer: string, inner: string): boolean {
+  const words = outer.split(' ').filter(Boolean);
+  const keys = inner.split(' ').filter(Boolean);
+  if (keys.length === 0) return false;
+  for (let i = 0; i + keys.length <= words.length; i++) {
+    if (keys.every((k, j) => wordMatches(words[i + j], k))) return true;
+  }
+  return false;
+}
 
 export function matchesText(rule: MatchRule, text: string): boolean {
   if (rule.match_type === 'any') return true;
   const t = normalize(text);
   if (!t) return false;
-  if (rule.match_type === 'exact') return rule.keywords.includes(t);
-  return rule.keywords.some((kw) => hasPhrase(t, kw));
+  const keywords = rule.keywords.map(normalize);
+  if (rule.match_type === 'exact') return keywords.includes(t);
+  return keywords.some((kw) => hasPhrase(t, kw));
 }
 
 /** Pinned-to-this-reel beats all-reels; then the oldest automation answers. */

@@ -5,7 +5,7 @@ import { daysUntil, timeAgo } from '../format';
 import { Icon, type IconName } from '../icons';
 import { runFirstRunTour } from '../tour';
 import type { Activity, AppliesTo, Me, Media, Rule, User } from '../types';
-import SafetyCard from './SafetyCard';
+import SafetyCard, { safetySummary } from './SafetyCard';
 import ActivityLog from './ActivityLog';
 import { Wordmark } from './AuthShell';
 import { InviteCard, NeedMore, PlanMeter, planNotice, resetDay } from './Plan';
@@ -465,6 +465,22 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                   onError={setError}
                 />
               )}
+              {/* Spam control lives next to the automations it protects (and on Account) */}
+              <details className="spam-panel">
+                <summary>
+                  <Icon name="shield" size={16} />
+                  <span>
+                    <b>Spam control</b>
+                    <small className="muted">{safetySummary(me)}</small>
+                  </span>
+                  <Icon name="chevronRight" size={15} />
+                </summary>
+                <p className="small muted">
+                  For every automation. Held-back replies show in Activity as <b>Skipped</b>.
+                  Each automation can also send once per person, in its Reply step.
+                </p>
+                <SafetyCard me={me} onSaved={onMeChange} bare />
+              </details>
             </section>
 
             <section className="card auto-editor">

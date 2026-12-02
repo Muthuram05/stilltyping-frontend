@@ -8,10 +8,12 @@ import {
   PREVIEW_USERNAME,
   renderMessage,
 } from "../format";
+import { LANG_NAME, langOf, PACKS, packWords, type Lang } from "../languages";
 import {
   blockedWord,
   collisions,
   findMatching,
+  normalize,
   parseKeywords,
   sourcesOf,
   type Collision,
@@ -340,6 +342,12 @@ export default function RuleForm({
     { id: "any", title: "Anything", text: `Every ${noun}, whatever it says` },
   ];
   const keywords = splitKeywords(form.keywords);
+  const have = new Set(keywords.map(normalize));
+  const addWords = (words: string[]) =>
+    set("keywords", [...keywords, ...words.filter((w) => !have.has(normalize(w)))].join(", "));
+  const removeWord = (word: string) =>
+    set("keywords", keywords.filter((k) => k !== word).join(", "));
+  const langs = [...new Set(keywords.map(langOf))] as Lang[];
   const asked = matchType === "any" ? "Love this! 😍" : (keywords[0] ?? "price");
   const last = index === steps.length - 1;
   const canReplyPublicly = form.applies_to === "comments" || form.applies_to === "both";
@@ -472,10 +480,44 @@ export default function RuleForm({
                 <p className="muted small">
                   Separate with commas. Any language works; capitals, punctuation and emoji are ignored.
                 </p>
+                <div className="packs" role="group" aria-label="Add the usual ways to ask">
+                  <span className="packs-label">Add how people ask, in all six languages:</span>
+                  {PACKS.map((p) => {
+                    const missing = packWords(p).filter((w) => !have.has(normalize(w)));
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`pack ${missing.length === 0 ? "pack-done" : ""}`}
+                        disabled={missing.length === 0}
+                        title={packWords(p).join(", ")}
+                        onClick={() => addWords(missing)}
+                      >
+                        <Icon name={missing.length === 0 ? "check" : "plus"} size={13} />
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
                 {keywords.length > 0 && (
-                  <p className="kw-chips">
-                    {keywords.map((k) => <span key={k} className="chip">{k}</span>)}
-                  </p>
+                  <>
+                    <ul className="kw-chips" aria-label="Keyword list">
+                      {keywords.map((k) => (
+                        <li key={k} className="chip chip-x">
+                          {k}
+                          <button type="button" aria-label={`Remove ${k}`} onClick={() => removeWord(k)}>
+                            <Icon name="x" size={11} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="muted small kw-langs">
+                      Covers {langs.map((l) => LANG_NAME[l]).join(", ")}
+                      {langs.some((l) => l === "ta" || l === "ml" || l === "kn" || l === "te") &&
+                        ". Tamil, Malayalam, Kannada and Telugu words also catch their endings: விலை matches விலையை"}
+                      .
+                    </p>
+                  </>
                 )}
               </div>
             )}

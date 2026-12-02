@@ -167,17 +167,34 @@ describe('dashboard', () => {
     confirm.mockRestore();
   });
 
+  it('shows spam control on the Automations screen too', async () => {
+    const api = loggedInApi({
+      'PUT /api/account/safety': (body: unknown) => me({ safety: body as never }),
+    });
+    render(<App />);
+    await openTab('Automations');
+    const panel = await screen.findByText('Spam control', { selector: 'b' });
+    expect(screen.getByText('max 3 replies an hour per person')).toBeInTheDocument();
+    await userEvent.click(panel);
+    const form = within(screen.getAllByRole('form', { name: 'Spam control settings' })[0]);
+    await userEvent.type(form.getByLabelText('Never answer messages with'), 'scam');
+    await userEvent.click(form.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/1 blocked word/)).toBeInTheDocument();
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ blocked_words: ['scam'] });
+  });
+
   it('saves spam control from the Account tab', async () => {
     const api = loggedInApi({
       'PUT /api/account/safety': (body: unknown) => me({ safety: body as never }),
     });
     render(<App />);
     await openTab('Account');
-    await userEvent.selectOptions(screen.getByLabelText('After answering someone, wait'), '60');
-    await userEvent.type(screen.getByLabelText('Never answer messages with'), 'free money');
-    await userEvent.type(screen.getByLabelText('Never answer these accounts'), '@bot_1');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
+    const card = within(screen.getByRole('region', { name: 'Spam control' }));
+    await userEvent.selectOptions(card.getByLabelText('After answering someone, wait'), '60');
+    await userEvent.type(card.getByLabelText('Never answer messages with'), 'free money');
+    await userEvent.type(card.getByLabelText('Never answer these accounts'), '@bot_1');
+    await userEvent.click(card.getByRole('button', { name: 'Save' }));
+    expect(await card.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
     expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({
       reply_cooldown_minutes: 60,
       blocked_words: ['free money'],
@@ -194,7 +211,7 @@ describe('dashboard', () => {
     });
     render(<App />);
     await openTab('Activity');
-    expect(await screen.findByText('Skipped')).toBeInTheDocument();
+    expect(await screen.findByText('Skipped', { selector: '.pill' })).toBeInTheDocument();
     expect(screen.getByText('Already sent this automation to them once')).toBeInTheDocument();
     expect(screen.getByText(/mentioned you/)).toBeInTheDocument();
   });
