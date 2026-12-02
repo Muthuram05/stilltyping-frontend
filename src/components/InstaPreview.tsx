@@ -51,7 +51,8 @@ function Phone({ label, children }: { label: string; children: ReactNode }) {
 export default function InstaPreview({ profile, appliesTo, asked, dm, publicReply, reelThumb, reelLabel }: Props) {
   const fan = PREVIEW_USERNAME;
   const message = renderMessage(dm || 'Your DM shows here.');
-  const onComments = appliesTo !== 'dms';
+  const onComments = appliesTo === 'comments' || appliesTo === 'both';
+  const story = appliesTo === 'story_replies' || appliesTo === 'story_mentions';
 
   return (
     <div className="ip-row" aria-label="Preview on Instagram">
@@ -78,6 +79,30 @@ export default function InstaPreview({ profile, appliesTo, asked, dm, publicRepl
         </Phone>
       )}
 
+      {appliesTo === 'story_replies' && (
+        <Phone label="On your story">
+          <div className="ip-story">
+            <span className="ip-story-bars"><i className="on" /><i /></span>
+            <div className="ip-story-user"><Avatar profile={profile} size={22} /><b>{profile.username}</b><small>2h</small></div>
+            <span className="ip-story-art">Your story</span>
+            <div className="ip-story-reply"><span>{asked}</span><Icon name="heart" size={14} /></div>
+          </div>
+        </Phone>
+      )}
+      {appliesTo === 'story_mentions' && (
+        <Phone label="On their story">
+          <div className="ip-story ip-story-theirs">
+            <span className="ip-story-bars"><i className="on" /></span>
+            <div className="ip-story-user">
+              <span className="ip-ava ip-ava-fallback ip-fan" style={{ width: 22, height: 22, fontSize: 9 }}>Y</span>
+              <b>{fan}</b><small>now</small>
+            </div>
+            <span className="ip-story-art">Their story</span>
+            <span className="ip-mention">@{profile.username}</span>
+          </div>
+        </Phone>
+      )}
+
       <Phone label="In their DMs">
         <div className="ip-dm-head">
           <Icon name="chevronLeft" size={18} />
@@ -90,10 +115,19 @@ export default function InstaPreview({ profile, appliesTo, asked, dm, publicRepl
             <b>{profile.username}</b>
             <small>Instagram</small>
           </div>
-          {onComments && appliesTo === 'comments' ? (
+          {appliesTo === 'comments' ? (
             <p className="ip-context">Replied to your comment “{asked}”</p>
+          ) : appliesTo === 'story_mentions' ? (
+            <>
+              <p className="ip-context">Mentioned you in their story</p>
+              <span className="ip-story-thumb ip-story-theirs" aria-hidden="true" />
+            </>
           ) : (
-            <p className="ip-mine">{asked}</p>
+            <>
+              {story && <p className="ip-context">Replied to your story</p>}
+              {story && <span className="ip-story-thumb" aria-hidden="true" />}
+              <p className="ip-mine">{asked}</p>
+            </>
           )}
           <div className="ip-theirs-row">
             <Avatar profile={profile} size={20} />

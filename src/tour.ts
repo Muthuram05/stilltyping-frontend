@@ -38,27 +38,19 @@ export async function runFirstRunTour() {
     doneBtnText: 'Got it',
     steps: [
       {
-        element: '.groups',
+        element: '.listen-grid',
         popover: {
           title: 'Pick where to listen',
           description:
-            'Answer comments on your reels, direct messages in your inbox, or both. Each one is a separate inbox, so a rule only runs where you point it.',
+            'Comments on your reels, DMs, replies to your stories, or mentions in other people\'s stories. Each is separate, so an automation only runs where you point it.',
         },
       },
       {
         element: '.stepper',
         popover: {
-          title: 'Four short steps',
+          title: 'A few short steps',
           description:
-            'Pick the reel, choose the words that trigger it, write the reply, then check it on a preview drawn like Instagram. Tap any step to jump back to it.',
-        },
-      },
-      {
-        element: '.media-picker',
-        popover: {
-          title: 'Find the reel',
-          description:
-            'Search by caption or narrow it to the last few days. Tapping a reel takes you straight to the next step.',
+            'Choose the words that trigger it, write the reply, then check it on a preview drawn like Instagram and try a comment on it. Tap any step to jump back to it.',
         },
       },
     ],

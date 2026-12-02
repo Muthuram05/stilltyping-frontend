@@ -67,6 +67,7 @@ export const me = (overrides: Partial<Me> = {}): Me => ({
   token_invalid: false,
   stats: { total_sent: 42, sent_7d: 7, failed_7d: 1 },
   plan: plan(),
+  safety: { reply_cooldown_minutes: 0, blocked_words: [], blocked_users: [] },
   ...overrides,
 });
 
@@ -91,6 +92,7 @@ export const rule = (overrides: Partial<Rule> = {}): Rule => ({
   dm_message: 'Hi {username}! https://example.com/guide',
   public_reply: 'Check your DMs',
   enabled: true,
+  once_per_person: true,
   sent_count: 12,
   created_at: '2026-10-01T10:00:00Z',
   ...overrides,

@@ -56,6 +56,7 @@ export interface Me {
   token_invalid: boolean;
   stats: Stats;
   plan: Plan;
+  safety: Safety;
 }
 
 export interface Media {
@@ -69,7 +70,8 @@ export interface Media {
   timestamp: string;
 }
 
-export type AppliesTo = 'comments' | 'dms' | 'both';
+/** Where an automation listens. */
+export type AppliesTo = 'comments' | 'dms' | 'both' | 'story_replies' | 'story_mentions';
 
 export interface Rule {
   id: string;
@@ -83,6 +85,8 @@ export interface Rule {
   dm_message: string;
   public_reply: string | null;
   enabled: boolean;
+  /** Answer each person once with this automation. */
+  once_per_person: boolean;
   sent_count: number;
   created_at: string;
 }
@@ -97,6 +101,14 @@ export interface RuleInput {
   keywords: string;
   dm_message: string;
   public_reply: string;
+  once_per_person: boolean;
+}
+
+/** Spam control for every automation on the account. */
+export interface Safety {
+  reply_cooldown_minutes: number;
+  blocked_words: string[];
+  blocked_users: string[];
 }
 
 export interface Activity {
@@ -104,11 +116,12 @@ export interface Activity {
   rule_id: string | null;
   rule_name: string | null;
   comment_id: string;
-  source: 'comment' | 'dm';
+  source: 'comment' | 'dm' | 'story' | 'mention';
   media_id: string | null;
   username: string | null;
   comment_text: string | null;
-  status: 'sent' | 'failed';
+  /** skipped: spam control held it back, and error says why. */
+  status: 'sent' | 'failed' | 'skipped';
   error: string | null;
   created_at: string;
 }

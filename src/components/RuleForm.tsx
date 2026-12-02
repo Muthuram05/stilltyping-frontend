@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { track } from "../analytics";
 import { api } from "../api";
 import { Icon, type IconName } from "../icons";
@@ -8,24 +8,45 @@ import {
   PREVIEW_USERNAME,
   renderMessage,
 } from "../format";
-import type { AppliesTo, MatchType, Media, Rule, RuleInput } from "../types";
+import {
+  blockedWord,
+  collisions,
+  findMatching,
+  parseKeywords,
+  sourcesOf,
+  type Collision,
+  type MatchRule,
+  type Source,
+} from "../matcher";
+import type { AppliesTo, MatchType, Media, Rule, RuleInput, Safety } from "../types";
 import InstaPreview, { type Profile } from "./InstaPreview";
 import MediaPicker from "./MediaPicker";
 
 const DM_LIMIT = 1000;
 
-export const SCOPES: { id: AppliesTo; label: string; hint: string }[] = [
-  { id: "comments", label: "Comments", hint: "On your reels and posts" },
-  { id: "dms", label: "DMs", hint: "Messages in your inbox" },
-  { id: "both", label: "Both", hint: "Comments and DMs" },
+export const SCOPES: { id: AppliesTo; label: string; hint: string; icon: IconName }[] = [
+  { id: "comments", label: "Comments", hint: "On your reels and posts", icon: "comment" },
+  { id: "dms", label: "DMs", hint: "Messages in your inbox", icon: "message" },
+  { id: "both", label: "Comments & DMs", hint: "The same words in both places", icon: "zap" },
+  { id: "story_replies", label: "Story replies", hint: "Someone replies to your story", icon: "camera" },
+  { id: "story_mentions", label: "Story mentions", hint: "Someone mentions you in their story", icon: "sparkle" },
 ];
 
-type Step = "reel" | "trigger" | "reply" | "review";
-const STEP_INFO: Record<Step, { label: string; icon: IconName }> = {
-  reel: { label: "Reel", icon: "video" },
-  trigger: { label: "Trigger", icon: "key" },
-  reply: { label: "Reply", icon: "message" },
-  review: { label: "Review", icon: "check" },
+/** What a follower sends, in words, for each place an automation listens. */
+const NOUN: Record<Source, string> = {
+  comment: "comment",
+  dm: "DM",
+  story: "story reply",
+  mention: "story mention",
+};
+
+type Step = "listen" | "reel" | "trigger" | "reply" | "review";
+const STEP_INFO: Record<Step, { label: string }> = {
+  listen: { label: "Listen" },
+  reel: { label: "Reel" },
+  trigger: { label: "Trigger" },
+  reply: { label: "Reply" },
+  review: { label: "Review" },
 };
 
 interface Props {
@@ -33,13 +54,16 @@ interface Props {
   mediaLoading: boolean;
   mediaError: string | null;
   editing: Rule | null;
-  /** Where a new automation listens: the group it was started from. */
+  /** Where a new automation listens to begin with (it can be changed on the first step). */
   scope?: AppliesTo;
-  /** The Comments / DMs / Both switch. The dashboard's group tabs already choose it for
-      a new automation, so there it only shows while editing (to move one). */
-  showScope?: boolean;
+  /** Every saved automation: to warn about overlaps and to answer "Try it". */
+  rules?: Rule[];
+  /** The account's spam control, so "Try it" can say when a blocked word holds a reply back. */
+  safety?: Safety;
   /** The signed-in account, drawn into the review mockups. */
   profile?: Profile;
+  /** Told whenever the form starts or stops having unsaved changes. */
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved: (rule: Rule) => void | Promise<void>;
   onCancel: () => void;
 }
@@ -55,6 +79,7 @@ function initialForm(rule: Rule | null, scope: AppliesTo): RuleInput {
     keywords: rule?.keywords.join(", ") ?? "",
     dm_message: rule?.dm_message ?? "",
     public_reply: rule?.public_reply ?? "",
+    once_per_person: rule?.once_per_person ?? true,
   };
 }
 
@@ -64,11 +89,119 @@ const splitKeywords = (text: string) =>
     .map((k) => k.trim())
     .filter(Boolean);
 
+function stepsFor(appliesTo: AppliesTo): Step[] {
+  return [
+    "listen",
+    ...(appliesTo === "comments" ? (["reel"] as Step[]) : []),
+    // A story mention has no words in it, so there is nothing to trigger on: every one is answered
+    ...(appliesTo === "story_mentions" ? [] : (["trigger"] as Step[])),
+    "reply",
+    "review",
+  ];
+}
+
+/** "X answers … instead" / "X also matches …": one overlap, in words. */
+function CollisionText({ c }: { c: Collision }) {
+  const what = c.example === "" ? `any ${NOUN[c.source]}` : `a ${NOUN[c.source]} saying “${c.example}”`;
+  const other = <b>{c.other.name}</b>;
+  if (c.loses) {
+    const why = c.because === "pinned" ? `it’s set to ${c.other.media_label ?? "that reel"}` : "it was made first";
+    return <>{other} answers {what} instead, because {why}.</>;
+  }
+  const why = c.because === "pinned" ? "this one is set to its reel" : "this one was made first";
+  return <>{other} also matches {what}, but this one answers it, because {why}.</>;
+}
+
+function Collisions({ items }: { items: Collision[] }) {
+  if (items.length === 0) return null;
+  const losing = items.some((c) => c.loses);
+  return (
+    <div className={`collide ${losing ? "collide-lose" : ""}`} role="status" aria-label="Overlaps with other automations">
+      <p className="collide-title">
+        <Icon name="alert" size={15} />
+        {losing ? "Another automation gets some of these first" : "Overlaps with another automation"}
+      </p>
+      <ul>
+        {items.map((c) => (
+          <li key={`${c.other.id}-${c.source}`}><CollisionText c={c} /></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Type what a follower might send and see who answers, with nothing sent. */
+function TryIt({
+  draft,
+  others,
+  mediaId,
+  dm,
+  safety,
+}: {
+  draft: MatchRule;
+  others: MatchRule[];
+  mediaId: string | null;
+  dm: string;
+  safety?: Safety;
+}) {
+  const sources = sourcesOf(draft.applies_to);
+  const [source, setSource] = useState<Source>(sources[0]);
+  const [text, setText] = useState("");
+  const src = sources.includes(source) ? source : sources[0];
+
+  let result: ReactNode = null;
+  if (src === "mention") {
+    result = <p className="try-ok"><Icon name="check" size={15} /> Every story mention gets this DM.</p>;
+  } else if (text.trim()) {
+    const blocked = blockedWord(text, safety?.blocked_words ?? []);
+    const winner = findMatching([...others, draft], mediaId, text, src);
+    if (blocked && winner) {
+      result = <p className="try-no">Spam control skips this: it contains the blocked word “{blocked}”.</p>;
+    } else if (winner === draft) {
+      result = (
+        <>
+          <p className="try-ok"><Icon name="check" size={15} /> This automation answers it with:</p>
+          <div className="bubble bubble-sm">{dm.trim() ? renderMessage(dm) : "Your DM"}</div>
+        </>
+      );
+    } else if (winner) {
+      result = <p className="try-no"><b>{winner.name}</b> answers this one, not this automation.</p>;
+    } else {
+      result = <p className="try-no">Nothing answers this {NOUN[src]}. Nobody would get a DM.</p>;
+    }
+  }
+
+  return (
+    <section className="try" aria-label="Try it">
+      <p className="try-title"><Icon name="flask" size={15} /> Try it <span className="muted">· nothing is sent</span></p>
+      {sources.length > 1 && (
+        <div className="seg seg-sm" role="radiogroup" aria-label="Try as">
+          {sources.map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={src === s} className={src === s ? "on" : ""} onClick={() => setSource(s)}>
+              A {NOUN[s]}
+            </button>
+          ))}
+        </div>
+      )}
+      {src !== "mention" && (
+        <input
+          aria-label={`Try a ${NOUN[src]}`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={`Type a ${NOUN[src]}, e.g. “Link pls 🙏”`}
+          onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+        />
+      )}
+      <div role="status" aria-live="polite" className="try-result">{result}</div>
+    </section>
+  );
+}
+
 /**
- * The automation editor, one step at a time so each part gets the whole panel: the reel
- * (big 9:16 tiles, search and dates), the trigger, the reply, then a review drawn as
- * Instagram. Picking a reel moves on by itself, Enter moves to the next step, and any
- * step can be opened from the stepper.
+ * The automation editor, one step at a time so each part gets the whole panel: where it
+ * listens, the reel (comments only), the trigger, the reply, then a review drawn as
+ * Instagram with a "Try it" box. Picking a place or a reel moves on by itself, Enter
+ * moves to the next step, and any step can be opened from the stepper.
  */
 export default function RuleForm({
   media,
@@ -76,22 +209,26 @@ export default function RuleForm({
   mediaError,
   editing,
   scope = "comments",
-  showScope = true,
+  rules = [],
+  safety,
   profile = { username: "your.shop", picture: null },
+  onDirtyChange,
   onSaved,
   onCancel,
 }: Props) {
-  const [form, setForm] = useState<RuleInput>(() => initialForm(editing, scope));
+  const [initial] = useState<RuleInput>(() => initialForm(editing, scope));
+  const [form, setForm] = useState<RuleInput>(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const steps: Step[] =
-    form.applies_to === "comments"
-      ? ["reel", "trigger", "reply", "review"]
-      : ["trigger", "reply", "review"];
-  const [stepName, setStepName] = useState<Step>(steps[0]);
-  const step = steps.includes(stepName) ? stepName : steps[0];
+  const steps = stepsFor(form.applies_to);
+  // An edit opens on what it's about; a new one on where it listens
+  const [stepName, setStepName] = useState<Step>(editing ? stepsFor(initial.applies_to)[1] : "listen");
+  const step = steps.includes(stepName) ? stepName : steps[1];
   const index = steps.indexOf(step);
+
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   const set = <K extends keyof RuleInput>(key: K, value: RuleInput[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -100,13 +237,15 @@ export default function RuleForm({
     setForm((f) => ({
       ...f,
       applies_to,
-      // A DM doesn't arrive under a reel, so the server refuses a DM rule pinned to one.
+      // Only a comment arrives under a reel, so only a comment automation can be pinned to one
       ...(applies_to === "comments"
         ? {}
         : { media_id: null, media_label: null, media_thumbnail_url: null }),
-      // ...and there is no comment under it to answer publicly.
-      ...(applies_to === "dms" ? { public_reply: "" } : {}),
+      // ...and only a comment can be answered publicly.
+      ...(applies_to === "comments" || applies_to === "both" ? {} : { public_reply: "" }),
     }));
+    setError(null);
+    setStepName(stepsFor(applies_to)[1]);
   }
 
   function pickMedia(m: Media | null) {
@@ -119,10 +258,13 @@ export default function RuleForm({
     setStepName("trigger");
   }
 
+  const mention = form.applies_to === "story_mentions";
+  const matchType: MatchType = mention ? "any" : form.match_type;
+
   /** The first problem with the steps before `upto`, if any. */
   function problem(upto: number): string | null {
     for (const s of steps.slice(0, upto)) {
-      if (s === "trigger" && form.match_type !== "any" && splitKeywords(form.keywords).length === 0)
+      if (s === "trigger" && matchType !== "any" && splitKeywords(form.keywords).length === 0)
         return "Add at least one keyword.";
       if (s === "reply" && !form.dm_message.trim()) return "Write the DM you want to send.";
     }
@@ -152,19 +294,18 @@ export default function RuleForm({
     }
     setError(null);
     setSaving(true);
+    const body: RuleInput = { ...form, match_type: matchType, keywords: mention ? "" : form.keywords };
     try {
       const saved = editing
-        ? await api.updateRule(editing.id, form)
-        : await api.createRule(form);
+        ? await api.updateRule(editing.id, body)
+        : await api.createRule(body);
       // Shape only: how many keywords, never which ones, and never the message text
       track(editing ? "rule_updated" : "rule_created", {
         applies_to: form.applies_to,
-        match_type: form.match_type,
-        keyword_count: splitKeywords(form.keywords).length,
+        match_type: matchType,
+        keyword_count: mention ? 0 : splitKeywords(form.keywords).length,
         has_public_reply: Boolean(form.public_reply.trim()),
       });
-      setForm(initialForm(null, form.applies_to));
-      setStepName(form.applies_to === "comments" ? "reel" : "trigger");
       await onSaved(saved);
     } catch (err) {
       setError((err as Error).message);
@@ -179,22 +320,48 @@ export default function RuleForm({
     else goTo(index + 1);
   }
 
-  const verb =
-    form.applies_to === "dms"
-      ? "sends you a DM"
-      : form.applies_to === "both"
-        ? "comments or DMs you"
-        : "comments";
-  const noun =
-    form.applies_to === "dms" ? "message" : form.applies_to === "both" ? "comment or DM" : "comment";
+  const verb = {
+    comments: "comments",
+    dms: "sends you a DM",
+    both: "comments or DMs you",
+    story_replies: "replies to your story",
+    story_mentions: "mentions you in their story",
+  }[form.applies_to];
+  const noun = {
+    comments: "comment",
+    dms: "message",
+    both: "comment or DM",
+    story_replies: "story reply",
+    story_mentions: "mention",
+  }[form.applies_to];
   const MATCHES: { id: MatchType; title: string; text: string }[] = [
     { id: "contains", title: "Has a keyword", text: `A ${noun} containing any of your words` },
     { id: "exact", title: "Is a keyword", text: "Exactly one of your words, nothing else" },
     { id: "any", title: "Anything", text: `Every ${noun}, whatever it says` },
   ];
   const keywords = splitKeywords(form.keywords);
-  const asked = form.match_type === "any" ? "Love this! 😍" : (keywords[0] ?? "price");
+  const asked = matchType === "any" ? "Love this! 😍" : (keywords[0] ?? "price");
   const last = index === steps.length - 1;
+  const canReplyPublicly = form.applies_to === "comments" || form.applies_to === "both";
+
+  // This automation as the server will see it, to compare with the saved ones
+  const draft = useMemo<MatchRule>(
+    () => ({
+      id: editing?.id,
+      name: form.name.trim() || keywords[0] || "This automation",
+      enabled: true,
+      media_id: form.applies_to === "comments" ? form.media_id : null,
+      media_label: form.media_label,
+      match_type: matchType,
+      applies_to: form.applies_to,
+      keywords: mention ? [] : parseKeywords(form.keywords),
+      created_at: editing?.created_at ?? new Date().toISOString(),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editing, form, matchType, mention],
+  );
+  const others = useMemo(() => rules.filter((r) => r.id !== editing?.id && r.enabled), [rules, editing]);
+  const overlaps = useMemo(() => collisions(draft, others), [draft, others]);
 
   return (
     <form
@@ -204,22 +371,11 @@ export default function RuleForm({
     >
       <div className="editor-head">
         <h2>{editing ? "Edit automation" : "New automation"}</h2>
-        {showScope && (
-          <div className="seg" id="applies_to" role="radiogroup" aria-label="Where should this listen?">
-            {SCOPES.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                aria-checked={form.applies_to === s.id}
-                title={s.hint}
-                className={form.applies_to === s.id ? "on" : ""}
-                onClick={() => pickScope(s.id)}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
+        {step !== "listen" && (
+          <button type="button" className="listen-chip" onClick={() => goTo(0)} title="Change where it listens">
+            <Icon name={SCOPES.find((s) => s.id === form.applies_to)!.icon} size={14} />
+            {SCOPES.find((s) => s.id === form.applies_to)!.label}
+          </button>
         )}
       </div>
 
@@ -235,6 +391,32 @@ export default function RuleForm({
       </ol>
 
       <div className="editor-step-body">
+        {step === "listen" && (
+          <div className="field">
+            <p className="field-label" id="listen_label">Where should it listen?</p>
+            <div className="listen-grid" id="applies_to" role="radiogroup" aria-labelledby="listen_label">
+              {SCOPES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={form.applies_to === s.id}
+                  className={`choice listen ${form.applies_to === s.id ? "on" : ""}`}
+                  onClick={() => pickScope(s.id)}
+                >
+                  <Icon name={s.icon} size={18} />
+                  <b>{s.label}</b>
+                  <span>{s.hint}</span>
+                </button>
+              ))}
+            </div>
+            <p className="muted small editor-note">
+              <Icon name="heart" size={13} /> Likes can’t start an automation: Instagram doesn’t tell apps
+              when someone likes a post. Ask people to comment a word instead.
+            </p>
+          </div>
+        )}
+
         {step === "reel" && (
           <fieldset className="field">
             <legend className="sr-only">Which reel?</legend>
@@ -252,7 +434,9 @@ export default function RuleForm({
           <>
             {form.applies_to !== "comments" && (
               <p className="muted small editor-note">
-                DM automations cover your whole inbox, because a DM doesn’t arrive under a reel.
+                {form.applies_to === "story_replies"
+                  ? "Covers replies to any of your stories. A story reply no story automation matches still goes to your DM automations."
+                  : "DM automations cover your whole inbox, because a DM doesn’t arrive under a reel."}
               </p>
             )}
             <div className="field">
@@ -295,6 +479,7 @@ export default function RuleForm({
                 )}
               </div>
             )}
+            <Collisions items={overlaps} />
           </>
         )}
 
@@ -309,7 +494,11 @@ export default function RuleForm({
                   maxLength={DM_LIMIT}
                   value={form.dm_message}
                   onChange={(e) => set("dm_message", e.target.value)}
-                  placeholder="Hey {username}! Here's the link you asked for 👉 https://example.com"
+                  placeholder={
+                    mention
+                      ? "Thanks for the shoutout {username}! Here's 10% off 👉 https://example.com"
+                      : "Hey {username}! Here's the link you asked for 👉 https://example.com"
+                  }
                   autoFocus
                 />
                 <div className="row-between small muted">
@@ -318,7 +507,7 @@ export default function RuleForm({
                 </div>
               </div>
               <div className="field-pair">
-                {form.applies_to !== "dms" && (
+                {canReplyPublicly && (
                   <div className="field">
                     <label htmlFor="public_reply">Public reply <span className="muted">(optional)</span></label>
                     <input
@@ -341,6 +530,17 @@ export default function RuleForm({
                   />
                 </div>
               </div>
+              <label className="toggle-row">
+                <input
+                  type="checkbox"
+                  checked={form.once_per_person}
+                  onChange={(e) => set("once_per_person", e.target.checked)}
+                />
+                <span>
+                  <b>Send once per person</b>
+                  <small className="muted">If they {mention ? "mention you" : `send another ${noun}`}, they don’t get this DM again.</small>
+                </span>
+              </label>
             </div>
             <div className="dm-preview" aria-label="DM preview">
               <div className="dm-preview-head">As @{PREVIEW_USERNAME} sees it</div>
@@ -356,28 +556,41 @@ export default function RuleForm({
               appliesTo={form.applies_to}
               asked={asked}
               dm={form.dm_message}
-              publicReply={form.applies_to === "dms" ? "" : form.public_reply}
+              publicReply={canReplyPublicly ? form.public_reply : ""}
               reelThumb={form.applies_to === "comments" ? form.media_thumbnail_url : null}
               reelLabel={form.applies_to === "comments" ? null : "Any reel or post"}
             />
-            <dl className="review-sum">
-              <div><dt>Listens to</dt><dd>{SCOPES.find((s) => s.id === form.applies_to)?.hint}</dd></div>
-              {form.applies_to === "comments" && (
-                <div><dt>Reel</dt><dd>{form.media_label ?? "All reels & posts"}</dd></div>
-              )}
-              <div>
-                <dt>When</dt>
-                <dd>
-                  {form.match_type === "any"
-                    ? `Any ${noun}`
-                    : <>{form.match_type === "exact" ? "Is exactly " : "Contains "}{keywords.map((k) => <span key={k} className="chip">{k}</span>)}</>}
-                </dd>
-              </div>
-              {form.public_reply.trim() && form.applies_to !== "dms" && (
-                <div><dt>Public reply</dt><dd>{form.public_reply}</dd></div>
-              )}
-              <div><dt>Name</dt><dd>{form.name.trim() || keywords[0] || "Untitled"}</dd></div>
-            </dl>
+            <div className="review-side">
+              <dl className="review-sum">
+                <div><dt>Listens to</dt><dd>{SCOPES.find((s) => s.id === form.applies_to)?.label}</dd></div>
+                {form.applies_to === "comments" && (
+                  <div><dt>Reel</dt><dd>{form.media_label ?? "All reels & posts"}</dd></div>
+                )}
+                <div>
+                  <dt>When</dt>
+                  <dd>
+                    {mention
+                      ? "Every story mention"
+                      : matchType === "any"
+                        ? `Any ${noun}`
+                        : <>{matchType === "exact" ? "Is exactly " : "Contains "}{keywords.map((k) => <span key={k} className="chip">{k}</span>)}</>}
+                  </dd>
+                </div>
+                {form.public_reply.trim() && canReplyPublicly && (
+                  <div><dt>Public reply</dt><dd>{form.public_reply}</dd></div>
+                )}
+                <div><dt>Repeats</dt><dd>{form.once_per_person ? "Once per person" : "Every time they ask"}</dd></div>
+                <div><dt>Name</dt><dd>{form.name.trim() || keywords[0] || "Untitled"}</dd></div>
+              </dl>
+              <Collisions items={overlaps} />
+              <TryIt
+                draft={draft}
+                others={others}
+                mediaId={form.applies_to === "comments" ? form.media_id : null}
+                dm={form.dm_message}
+                safety={safety}
+              />
+            </div>
           </div>
         )}
       </div>

@@ -1,0 +1,74 @@
+import { collisions, findMatching, normalize, type MatchRule } from './matcher';
+
+const r = (over: Partial<MatchRule>): MatchRule => ({
+  id: over.name ?? 'x',
+  name: 'x',
+  enabled: true,
+  media_id: null,
+  match_type: 'contains',
+  applies_to: 'comments',
+  keywords: [],
+  created_at: '2026-01-01T00:00:00Z',
+  ...over,
+});
+
+it('normalises like the server: case, punctuation, emoji, any script', () => {
+  expect(normalize('  LINK pls!! 🙏 ')).toBe('link pls');
+  expect(normalize('விலை?')).toBe('விலை');
+});
+
+it('a pinned automation beats an all-reels one; otherwise the oldest answers', () => {
+  const all = r({ name: 'all', keywords: ['link'] });
+  const pinned = r({ name: 'pinned', keywords: ['link'], media_id: 'reel1', created_at: '2026-06-01T00:00:00Z' });
+  const newer = r({ name: 'newer', keywords: ['link'], created_at: '2026-06-01T00:00:00Z' });
+  expect(findMatching([all, pinned, newer], 'reel1', 'link', 'comment')?.name).toBe('pinned');
+  expect(findMatching([all, pinned, newer], 'reel2', 'link', 'comment')?.name).toBe('all');
+});
+
+it('a story reply falls back to DM automations', () => {
+  const dm = r({ name: 'dm', applies_to: 'dms', keywords: ['price'] });
+  const story = r({ name: 'story', applies_to: 'story_replies', keywords: ['price'], created_at: '2026-09-01T00:00:00Z' });
+  expect(findMatching([dm, story], null, 'price?', 'story')?.name).toBe('story');
+  expect(findMatching([dm], null, 'price?', 'story')?.name).toBe('dm');
+  expect(findMatching([story], null, 'price?', 'dm')).toBeNull();
+});
+
+describe('collisions', () => {
+  const older = r({ name: 'older', keywords: ['link'] });
+
+  it('contains "link" catches "link pls", so a newer "link pls" automation loses', () => {
+    const [c] = collisions(r({ name: 'new', keywords: ['link pls'], created_at: '2026-05-01T00:00:00Z' }), [older]);
+    expect(c).toMatchObject({ example: 'link pls', loses: true, because: 'older' });
+  });
+
+  it('exact "link" never sees "link pls", but does see "link"', () => {
+    expect(collisions(r({ name: 'e', match_type: 'exact', keywords: ['link pls'] }), [r({ name: 'e2', match_type: 'exact', keywords: ['link'] })])).toEqual([]);
+    expect(collisions(r({ name: 'e', match_type: 'exact', keywords: ['link'] }), [older])).toHaveLength(1);
+  });
+
+  it('contains "link pls" does not catch an exact "link"', () => {
+    expect(collisions(r({ name: 'e', match_type: 'exact', keywords: ['link'] }), [r({ name: 'c', keywords: ['link pls'] })])).toEqual([]);
+  });
+
+  it('the same keyword on two different reels is not a collision', () => {
+    const a = r({ name: 'a', keywords: ['guide'], media_id: 'reel1' });
+    const b = r({ name: 'b', keywords: ['guide'], media_id: 'reel2' });
+    expect(collisions(a, [b])).toEqual([]);
+  });
+
+  it('comments and DMs are separate, but "both" overlaps each', () => {
+    const dm = r({ name: 'dm', applies_to: 'dms', keywords: ['link'] });
+    expect(collisions(older, [dm])).toEqual([]);
+    expect(collisions(r({ name: 'both', applies_to: 'both', keywords: ['link'] }), [older, dm])).toHaveLength(2);
+  });
+
+  it('"anything" overlaps every automation in the same place', () => {
+    const any = r({ name: 'any', match_type: 'any', created_at: '2025-01-01T00:00:00Z' });
+    const [c] = collisions(r({ name: 'new', keywords: ['price'], created_at: '2026-05-01T00:00:00Z' }), [any]);
+    expect(c).toMatchObject({ example: 'price', loses: true });
+  });
+
+  it('paused automations are ignored', () => {
+    expect(collisions(r({ name: 'n', keywords: ['link'] }), [{ ...older, enabled: false }])).toEqual([]);
+  });
+});

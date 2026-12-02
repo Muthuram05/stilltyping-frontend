@@ -77,7 +77,8 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   const fan = `fan_${run}`;
 
   // 1. Create an automation for one reel
-  // Step by step: picking the reel moves on to the trigger by itself
+  // Step by step: picking where it listens, then the reel, each moves on by itself
+  await page.getByRole('radio', { name: /^Comments ?On your reels/ }).click();
   await page.getByRole('searchbox', { name: 'Search reels' }).fill('budget');
   await page.getByRole('radio', { name: /Free budget template/ }).click();
   await page.getByLabel('Keywords').fill('budget, link');
@@ -91,26 +92,19 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   const preview = page.getByLabel('Preview on Instagram');
   await expect(preview.getByText("Hey @your_follower! Here's the template: https://example.com/budget")).toBeVisible();
   await expect(preview.getByText('demo.creator').first()).toBeVisible();
+
+  // 2. Try it, right there: nothing is sent
+  const tryIt = page.getByRole('region', { name: 'Try it' });
+  await tryIt.getByLabel('Try a comment').fill('BUDGET pls 🙏');
+  await expect(tryIt).toContainText('This automation answers it');
+  await tryIt.getByLabel('Try a comment').fill('nice video');
+  await expect(tryIt).toContainText('Nothing answers this comment');
   await page.getByRole('button', { name: 'Create automation' }).click();
 
   const rule = page.getByRole('listitem', { name: 'Budget reel' });
   await expect(rule).toBeVisible();
   await expect(rule).toContainText('Free budget template');
   await expect(rule.getByText('budget', { exact: true })).toBeVisible();
-
-  // 2. Dry-run the comment tester (the automation only covers reel1)
-  await openTab(page, 'Test');
-  await page.getByLabel('What to test').selectOption('reel1');
-  await page.getByLabel('Text to test').fill('BUDGET pls 🙏');
-  await page.getByRole('button', { name: 'Test', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Matches Budget reel');
-  await page.getByLabel('Text to test').fill('nice video');
-  await page.getByRole('button', { name: 'Test', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('No automation matches');
-  await page.getByLabel('What to test').selectOption('');
-  await page.getByLabel('Text to test').fill('budget');
-  await page.getByRole('button', { name: 'Test', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('No automation matches');
 
   // 3. A follower comments on the reel -> they get the DM, once
   const c1 = `c1-${run}`;
@@ -127,6 +121,15 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   await openTab(page, 'Automations');
   await expect(rule).toContainText('1 DM sent');
   expect(await sentDms(page.request, c1)).toHaveLength(1);
+
+  // Spam control: the same follower commenting again gets nothing more, and Activity says why
+  const c1b = `c1b-${run}`;
+  await comment(page.request, { id: c1b, text: 'budget??', username: fan, media: 'reel1' });
+  await openTab(page, 'Activity');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('Already sent this automation to them once').first()).toBeVisible();
+  await openTab(page, 'Automations');
+  expect(await sentDms(page.request, c1b)).toHaveLength(0);
 
   // Comments on other reels or without the keyword are ignored
   const c2 = `c2-${run}`;
@@ -160,6 +163,7 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
 });
 
 test('validation errors are shown in the form', async ({ page }) => {
+  await page.getByRole('button', { name: 'Next: Reel' }).click();
   await page.getByRole('button', { name: 'Next: Trigger' }).click();
   await page.getByRole('button', { name: 'Next: Reply' }).click();
   await expect(page.getByRole('alert')).toContainText('Add at least one keyword');

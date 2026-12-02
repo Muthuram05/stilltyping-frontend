@@ -50,7 +50,7 @@ ngrok http 5173        # Instagram needs HTTPS: put this URL in ca-backend's BAS
 
 ```bash
 npm run typecheck
-npm test                     # 46 component tests
+npm test                     # component and matcher tests
 
 # End-to-end: real ca-backend + real browser, Instagram faked (desktop + mobile, 16 tests)
 git clone https://github.com/admin-stilltyping/ca-backend ../ca-backend

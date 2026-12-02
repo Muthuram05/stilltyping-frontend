@@ -5,11 +5,11 @@ import { daysUntil, timeAgo } from '../format';
 import { Icon, type IconName } from '../icons';
 import { runFirstRunTour } from '../tour';
 import type { Activity, AppliesTo, Me, Media, Rule, User } from '../types';
+import SafetyCard from './SafetyCard';
 import ActivityLog from './ActivityLog';
 import { Wordmark } from './AuthShell';
-import CommentTester from './CommentTester';
 import { InviteCard, NeedMore, PlanMeter, planNotice, resetDay } from './Plan';
-import RuleForm, { SCOPES } from './RuleForm';
+import RuleForm from './RuleForm';
 import RuleList from './RuleList';
 
 /** The account chip in the header: one tap opens a menu whose only job is logging out. */
@@ -60,24 +60,32 @@ function ProfileMenu({ me, email, onLogout }: { me: Me; email: string; onLogout:
   );
 }
 
-const GROUP_ICON: Record<AppliesTo, IconName> = { comments: 'comment', dms: 'message', both: 'zap' };
-const EMPTY: Record<AppliesTo, string> = {
-  comments: 'No comment automations yet. The form beside this makes one: pick a reel, add a keyword like price, write the DM.',
+/** The list's filters. They only filter: switching never touches the automation being written. */
+type Filter = 'all' | 'comments' | 'dms' | 'stories';
+const FILTERS: { id: Filter; label: string; icon: IconName; has: (a: AppliesTo) => boolean; newScope: AppliesTo }[] = [
+  { id: 'all', label: 'All', icon: 'list', has: () => true, newScope: 'comments' },
+  { id: 'comments', label: 'Comments', icon: 'comment', has: (a) => a === 'comments' || a === 'both', newScope: 'comments' },
+  { id: 'dms', label: 'DMs', icon: 'message', has: (a) => a === 'dms' || a === 'both', newScope: 'dms' },
+  { id: 'stories', label: 'Stories', icon: 'camera', has: (a) => a === 'story_replies' || a === 'story_mentions', newScope: 'story_replies' },
+];
+const EMPTY: Record<Filter, string> = {
+  all: 'No automations yet. The form beside this makes one: pick where it listens, add a keyword like price, write the DM.',
+  comments: 'No comment automations yet. They DM people who comment a keyword on your reels.',
   dms: 'No DM automations yet. They answer messages people send straight to your inbox.',
-  both: 'Nothing here yet. These answer the same words in comments and in DMs.',
+  stories: 'No story automations yet. They answer replies to your stories, or thank people who mention you.',
 };
 
-/* The dashboard is five tabs, one job each, the way an app on a phone is laid out:
-   Home (how tonight is going), Automations, Test, Activity and Account. On a phone the
+/* The dashboard is four tabs, one job each, the way an app on a phone is laid out:
+   Home (how tonight is going), Automations, Activity and Account. Trying an automation
+   out happens inside the editor, next to what it tries. On a phone the
    tabs sit at the bottom, under the thumb; on a laptop, in the header. The tab is in the
    address (#automations), so Back and a refresh keep your place. */
 
-type Tab = 'home' | 'automations' | 'test' | 'activity' | 'account';
+type Tab = 'home' | 'automations' | 'activity' | 'account';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'automations', label: 'Automations', icon: 'zap' },
-  { id: 'test', label: 'Test', icon: 'flask' },
   { id: 'activity', label: 'Activity', icon: 'list' },
   { id: 'account', label: 'Account', icon: 'user' },
 ];
@@ -114,9 +122,16 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
   const [activity, setActivity] = useState<Activity[]>([]);
   const [composing, setComposing] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
-  // Which group the Automations tab shows, and a counter that resets the new-automation form
-  const [group, setGroup] = useState<AppliesTo>('comments');
+  // Which automations the list shows; where a new one starts listening; and a counter that
+  // starts a fresh new-automation form
+  const [filter, setFilter] = useState<Filter>('all');
+  const [newScope, setNewScope] = useState<AppliesTo>('comments');
   const [draft, setDraft] = useState(0);
+  // Whether the editor holds unsaved work. A ref, because only the guards below read it.
+  const unsaved = useRef(false);
+  const onDirtyChange = useCallback((dirty: boolean) => {
+    unsaved.current = dirty;
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [resubscribing, setResubscribing] = useState(false);
   const [firstRun, setFirstRun] = useState(false);
@@ -186,13 +201,38 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
     }
   }
 
-  function startNew(scope: AppliesTo = group) {
+  /** Before throwing away what's in the editor, ask, if there's anything to lose. */
+  function okToDiscard(): boolean {
+    if (!unsaved.current) return true;
+    if (!window.confirm('Discard the automation you’re writing? Your changes will be lost.')) return false;
+    unsaved.current = false;
+    return true;
+  }
+
+  function startNew(scope: AppliesTo = FILTERS.find((f) => f.id === filter)!.newScope) {
+    if (!okToDiscard()) return;
     setEditing(null);
-    setGroup(scope);
+    setNewScope(scope);
     setDraft((n) => n + 1);
     setComposing(true);
     setTab('automations');
   }
+
+  function closeEditor() {
+    if (!okToDiscard()) return;
+    setComposing(false);
+    setEditing(null);
+    setDraft((n) => n + 1);
+  }
+
+  // Closing the tab or reloading with unsaved work: the browser asks first
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (unsaved.current) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
 
   const daysLeft = daysUntil(me.token_expires_at);
   const notice = planNotice(me.plan);
@@ -216,9 +256,8 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
               aria-current={tab === t.id ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                if (t.id === 'automations' && tab === 'automations') {
-                  setComposing(false);
-                  setEditing(null);
+                if (t.id === 'automations' && tab === 'automations' && (composing || editing)) {
+                  closeEditor();
                 }
                 setTab(t.id);
               }}
@@ -312,9 +351,9 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                   <Icon name="plus" size={18} />
                   New automation
                 </button>
-                <button className="btn btn-ghost" onClick={() => setTab('test')}>
-                  <Icon name="flask" size={18} />
-                  Test a comment
+                <button className="btn btn-ghost" onClick={() => setTab('activity')}>
+                  <Icon name="list" size={18} />
+                  See activity
                 </button>
               </div>
             </section>
@@ -346,7 +385,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                     <ul className="mini-log">
                       {activity.slice(0, 4).map((a) => (
                         <li key={a.id}>
-                          <span className={`pill pill-${a.status}`}>{a.status === 'sent' ? 'Sent' : 'Failed'}</span>
+                          <span className={`pill pill-${a.status}`}>{STATUS[a.status]}</span>
                           <span className="mini-text">
                             <b>@{a.username ?? 'unknown'}</b> “{a.comment_text}”
                           </span>
@@ -364,132 +403,105 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
           </>
         )}
 
-        {tab === 'automations' && (
-          /* Grouped by where an automation listens. On a laptop the list and the editor
-             sit side by side, so creating, editing, pausing and deleting never leave the
-             screen. On a phone the editor opens over the list. */
-          <div className={`auto ${composing || editing ? 'auto-editing' : ''}`}>
-            <div className="auto-head">
-              <div>
-                <h1>Automations</h1>
-                <p className="muted small">
-                  {active} of {me.plan.automations_limit} switched on. Paused ones don’t count.
-                </p>
-              </div>
-              <div className="groups" role="tablist" aria-label="Automation groups">
-                {SCOPES.map((s) => {
-                  const count = rules.filter((r) => (r.applies_to ?? 'comments') === s.id).length;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={group === s.id}
-                      className={group === s.id ? 'on' : ''}
-                      onClick={() => {
-                        setGroup(s.id);
-                        if (!editing) setDraft((n) => n + 1);
-                      }}
-                    >
-                      <Icon name={GROUP_ICON[s.id]} size={16} />
-                      {s.label}
-                      <span className="count">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
+        {/* Always mounted, only hidden: a half-written automation survives a look at Home
+            or Activity. On a laptop the list and the editor sit side by side, so creating,
+            editing, pausing and deleting never leave the screen. On a phone the editor
+            opens over the list. */}
+        <div hidden={tab !== 'automations'} className={`auto ${composing || editing ? 'auto-editing' : ''}`}>
+          <div className="auto-head">
+            <div>
+              <h1>Automations</h1>
+              <p className="muted small">
+                {active} of {me.plan.automations_limit} switched on. Paused ones don’t count.
+              </p>
             </div>
-
-            <div className="auto-body">
-              <section className="auto-list" aria-label="Your automations">
-                <div className="auto-list-head">
-                  <span className="muted small">{SCOPES.find((s) => s.id === group)?.hint}</span>
-                  <button className="btn btn-primary btn-sm" onClick={() => startNew(group)}>
-                    <Icon name="plus" size={16} />
-                    New
+            <div className="groups" role="group" aria-label="Show">
+              {FILTERS.map((f) => {
+                const count = rules.filter((r) => f.has(r.applies_to ?? 'comments')).length;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    aria-pressed={filter === f.id}
+                    className={filter === f.id ? 'on' : ''}
+                    onClick={() => setFilter(f.id)}
+                  >
+                    <Icon name={f.icon} size={16} />
+                    {f.label}
+                    <span className="count">{count}</span>
                   </button>
-                </div>
-                {rulesLoaded && (
-                  <RuleList
-                    rules={rules.filter((r) => (r.applies_to ?? 'comments') === group)}
-                    selectedId={editing?.id ?? null}
-                    emptyText={EMPTY[group]}
-                    onEdit={(rule) => {
-                      setEditing(rule);
-                      setComposing(true);
-                    }}
-                    onChanged={async () => {
-                      await loadRules();
-                      await refreshMe().catch(() => {});
-                    }}
-                    onError={setError}
-                  />
-                )}
-              </section>
+                );
+              })}
+            </div>
+          </div>
 
-              <section className="card auto-editor">
-                <button
-                  className="link back auto-back"
-                  onClick={() => {
-                    setComposing(false);
-                    setEditing(null);
-                  }}
-                >
-                  <Icon name="chevronLeft" size={16} /> All automations
+          <div className="auto-body">
+            <section className="auto-list" aria-label="Your automations">
+              <div className="auto-list-head">
+                <span className="muted small">
+                  {rules.length} automation{rules.length === 1 ? '' : 's'} · {active} on
+                </span>
+                <button className="btn btn-primary btn-sm" onClick={() => startNew()}>
+                  <Icon name="plus" size={16} />
+                  New
                 </button>
-                <RuleForm
-                  key={editing?.id ?? `new-${group}-${draft}`}
-                  media={media}
-                  mediaLoading={mediaLoading}
-                  mediaError={mediaError}
-                  editing={editing}
-                  scope={group}
-                  profile={{ username: me.username, picture: me.profile_picture_url }}
-                  showScope={Boolean(editing)}
-                  onSaved={async (saved) => {
-                    setEditing(null);
-                    setComposing(false);
-                    setFirstRun(false);
-                    setGroup(saved.applies_to ?? 'comments');
-                    setDraft((n) => n + 1);
+              </div>
+              {rulesLoaded && (
+                <RuleList
+                  rules={rules.filter((r) => FILTERS.find((f) => f.id === filter)!.has(r.applies_to ?? 'comments'))}
+                  allRules={rules}
+                  selectedId={editing?.id ?? null}
+                  emptyText={EMPTY[filter]}
+                  onEdit={(rule) => {
+                    if (rule.id === editing?.id) return;
+                    if (!okToDiscard()) return;
+                    setEditing(rule);
+                    setComposing(true);
+                  }}
+                  onChanged={async () => {
                     await loadRules();
                     await refreshMe().catch(() => {});
                   }}
-                  onCancel={() => {
-                    setEditing(null);
-                    setComposing(false);
-                    setDraft((n) => n + 1);
-                  }}
+                  onError={setError}
                 />
-              </section>
-            </div>
-          </div>
-        )}
+              )}
+            </section>
 
-        {tab === 'test' && (
-          <>
-            <div className="tab-head">
-              <div>
-                <h1>Test</h1>
-                <p className="muted">Type what a follower might write. Nothing is sent.</p>
-              </div>
-            </div>
-            <div className="two-col">
-              <section className="card">
-                <CommentTester media={media} />
-              </section>
-              <aside className="card card-tips" aria-label="Tips">
-                <h2>Good to know</h2>
-                <ul>
-                  <li><Icon name="check" size={16} />Capital letters, punctuation and emoji are ignored.</li>
-                  <li><Icon name="check" size={16} />A keyword matches a whole word: “link” answers “LINK pls!”, not “linkedin”.</li>
-                  <li><Icon name="check" size={16} />Tamil, Hindi, Malayalam, Kannada and Telugu match the same way as English.</li>
-                  <li><Icon name="check" size={16} />Paused automations never match.</li>
-                </ul>
-              </aside>
-            </div>
-          </>
-        )}
+            <section className="card auto-editor">
+              <button className="link back auto-back" onClick={closeEditor}>
+                <Icon name="chevronLeft" size={16} /> All automations
+              </button>
+              <RuleForm
+                key={editing?.id ?? `new-${draft}`}
+                media={media}
+                mediaLoading={mediaLoading}
+                mediaError={mediaError}
+                editing={editing}
+                scope={newScope}
+                rules={rules}
+                safety={me.safety}
+                profile={{ username: me.username, picture: me.profile_picture_url }}
+                onDirtyChange={onDirtyChange}
+                onSaved={async (saved) => {
+                  unsaved.current = false;
+                  setEditing(null);
+                  setComposing(false);
+                  setFirstRun(false);
+                  if (!FILTERS.find((f) => f.id === filter)!.has(saved.applies_to)) setFilter('all');
+                  setDraft((n) => n + 1);
+                  await loadRules();
+                  await refreshMe().catch(() => {});
+                }}
+                onCancel={() => {
+                  unsaved.current = false;
+                  setEditing(null);
+                  setComposing(false);
+                  setDraft((n) => n + 1);
+                }}
+              />
+            </section>
+          </div>
+        </div>
 
         {tab === 'activity' && (
           <>
@@ -514,6 +526,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
             onDisconnected={onDisconnected}
             onDeleted={onDeleted}
             onError={setError}
+            onMeChange={onMeChange}
           />
         )}
       </main>
@@ -535,6 +548,7 @@ function AccountTab({
   onDisconnected,
   onDeleted,
   onError,
+  onMeChange,
 }: {
   user: User;
   me: Me;
@@ -543,6 +557,7 @@ function AccountTab({
   onDisconnected: () => void;
   onDeleted: () => void;
   onError: (message: string) => void;
+  onMeChange: (me: Me) => void;
 }) {
   async function disconnect() {
     const ok = window.confirm(
@@ -632,6 +647,7 @@ function AccountTab({
               </button>
             </div>
           </section>
+          <SafetyCard me={me} onSaved={onMeChange} />
         </div>
 
         <div className="stack">
@@ -678,6 +694,8 @@ function AccountTab({
     </>
   );
 }
+
+const STATUS: Record<Activity['status'], string> = { sent: 'Sent', failed: 'Failed', skipped: 'Skipped' };
 
 function Stat({ label, value, tone, of }: { label: string; value: number; tone?: 'bad'; of?: number }) {
   return (

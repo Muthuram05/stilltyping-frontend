@@ -1,4 +1,4 @@
-import type { Activity, Me, Media, RepliesWanted, Rule, RuleInput, Session, TestResult } from './types';
+import type { Activity, Me, Media, RepliesWanted, Rule, RuleInput, Safety, Session, TestResult } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -41,6 +41,7 @@ export const api = {
   resubscribe: () => request<Me>('/api/account/resubscribe', { method: 'POST' }),
   deleteAccount: () => request<void>('/api/account', { method: 'DELETE' }),
   media: () => request<Media[]>('/api/media'),
+  updateSafety: (safety: Safety) => request<Me>('/api/account/safety', { method: 'PUT', body: safety }),
   rules: () => request<Rule[]>('/api/rules'),
   createRule: (input: RuleInput) => request<Rule>('/api/rules', { method: 'POST', body: input }),
   updateRule: (id: string, input: RuleInput) => request<Rule>(`/api/rules/${id}`, { method: 'PUT', body: input }),

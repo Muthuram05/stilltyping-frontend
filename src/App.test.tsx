@@ -112,8 +112,9 @@ describe('dashboard', () => {
     expect(within(ruleItem).getByText('12 DMs sent', { exact: false })).toBeInTheDocument();
     expect(screen.getByText('1 of 5 switched on. Paused ones don’t count.')).toBeInTheDocument();
 
-    await openTab('Test');
-    expect(screen.getByRole('form', { name: 'Test an automation' })).toBeInTheDocument();
+    // Trying an automation out happens in the editor now, so there is no Test tab
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(nav).queryByRole('link', { name: 'Test' })).not.toBeInTheDocument();
 
     await openTab('Activity');
     expect(screen.getByRole('heading', { name: 'Recent activity' })).toBeInTheDocument();
@@ -128,8 +129,74 @@ describe('dashboard', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'New automation' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#automations');
+    // First, where it listens; comments are picked to begin with
+    const listen = screen.getByRole('radiogroup', { name: 'Where should it listen?' });
+    expect(within(listen).getByRole('radio', { name: /^Comments ?On your reels/ })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Next: Reel' }));
     const reels = await screen.findByRole('radiogroup', { name: 'Which reel?' });
     expect(within(reels).getAllByRole('radio')).toHaveLength(3); // "All" + 2 reels
+  });
+
+  it('never throws away a half-written automation without asking', async () => {
+    loggedInApi();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<App />);
+    await openTab('Automations');
+    await userEvent.click(await screen.findByRole('button', { name: 'New' }));
+    await userEvent.click(screen.getByRole('button', { name: /Trigger/ }));
+    await userEvent.type(screen.getByLabelText('Keywords'), 'price');
+
+    // Filters only filter: the draft stays as it is
+    await userEvent.click(screen.getByRole('button', { name: /DMs/, pressed: false }));
+    await userEvent.click(screen.getByRole('button', { name: /Stories/ }));
+    expect(screen.getByLabelText('Keywords')).toHaveValue('price');
+    expect(confirm).not.toHaveBeenCalled();
+
+    // A look at another tab keeps it too
+    await openTab('Activity');
+    await openTab('Automations');
+    expect(screen.getByLabelText('Keywords')).toHaveValue('price');
+
+    // "New" asks first; saying no keeps the draft
+    await userEvent.click(screen.getByRole('button', { name: 'New' }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Keywords')).toHaveValue('price');
+    // Saying yes starts again
+    await userEvent.click(screen.getByRole('button', { name: 'New' }));
+    expect(screen.getByRole('radiogroup', { name: 'Where should it listen?' })).toBeInTheDocument();
+    confirm.mockRestore();
+  });
+
+  it('saves spam control from the Account tab', async () => {
+    const api = loggedInApi({
+      'PUT /api/account/safety': (body: unknown) => me({ safety: body as never }),
+    });
+    render(<App />);
+    await openTab('Account');
+    await userEvent.selectOptions(screen.getByLabelText('After answering someone, wait'), '60');
+    await userEvent.type(screen.getByLabelText('Never answer messages with'), 'free money');
+    await userEvent.type(screen.getByLabelText('Never answer these accounts'), '@bot_1');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      reply_cooldown_minutes: 60,
+      blocked_words: ['free money'],
+      blocked_users: ['@bot_1'],
+    });
+  });
+
+  it('shows replies spam control held back, with the reason', async () => {
+    loggedInApi({
+      'GET /api/activity': [
+        activity({ status: 'skipped', error: 'Already sent this automation to them once' }),
+        activity({ id: 2, source: 'mention', comment_text: 'Mentioned you in their story', username: 'fan2' }),
+      ],
+    });
+    render(<App />);
+    await openTab('Activity');
+    expect(await screen.findByText('Skipped')).toBeInTheDocument();
+    expect(screen.getByText('Already sent this automation to them once')).toBeInTheDocument();
+    expect(screen.getByText(/mentioned you/)).toBeInTheDocument();
   });
 
   it('opens the form from Home', async () => {
@@ -200,6 +267,7 @@ describe('dashboard', () => {
     loggedInApi({ 'GET /api/media': jsonError(502, 'Could not load your reels: Token expired') });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'New automation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Next: Reel' }));
     expect(await screen.findByText('Could not load your reels: Token expired')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next: Trigger' })).toBeEnabled();
   });

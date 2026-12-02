@@ -14,3 +14,4 @@ supabase/.temp/
 
 # HyperFrames promo-video project (large renders; keep out of the app repo)
 videos/
+.wrangler/
