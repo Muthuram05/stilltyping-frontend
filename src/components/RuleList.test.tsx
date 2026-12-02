@@ -35,13 +35,15 @@ it('pauses, edits and deletes', async () => {
   await waitFor(() => expect(props.onChanged).toHaveBeenCalledTimes(1));
   expect(api.calls[0]).toEqual({ method: 'PATCH', path: '/api/rules/r1', body: { enabled: false } });
 
-  await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+  // The whole card opens it; there's no separate Edit button
+  expect(within(item).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  await userEvent.click(within(item).getByRole('button', { name: 'Open Free guide' }));
   expect(props.onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
 
   vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-  await userEvent.click(within(item).getByRole('button', { name: 'Delete' }));
+  await userEvent.click(within(item).getByRole('button', { name: 'Delete Free guide' }));
   expect(api.calls).toHaveLength(1);
-  await userEvent.click(within(item).getByRole('button', { name: 'Delete' }));
+  await userEvent.click(within(item).getByRole('button', { name: 'Delete Free guide' }));
   await waitFor(() => expect(props.onChanged).toHaveBeenCalledTimes(2));
   expect(api.calls[1]).toMatchObject({ method: 'DELETE', path: '/api/rules/r1' });
 });

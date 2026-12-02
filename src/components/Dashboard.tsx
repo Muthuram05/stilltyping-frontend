@@ -9,8 +9,10 @@ import SafetyCard, { safetySummary } from './SafetyCard';
 import ActivityLog, { STATUS } from './ActivityLog';
 import { Wordmark } from './AuthShell';
 import { InviteCard, NeedMore, PlanMeter, planNotice, resetDay } from './Plan';
+import FilterForm from './FilterForm';
 import RuleForm from './RuleForm';
 import RuleList from './RuleList';
+import { isFilter } from '../matcher';
 
 /** The account chip in the header: one tap opens a menu whose only job is logging out. */
 function ProfileMenu({ me, email, onLogout }: { me: Me; email: string; onLogout: () => Promise<void> }) {
@@ -60,20 +62,22 @@ function ProfileMenu({ me, email, onLogout }: { me: Me; email: string; onLogout:
   );
 }
 
-/** The list's filters. They only filter: switching never touches the automation being written. */
-type Filter = 'all' | 'comments' | 'dms' | 'stories';
-const FILTERS: { id: Filter; label: string; icon: IconName; has: (a: AppliesTo) => boolean; newScope: AppliesTo }[] = [
-  { id: 'all', label: 'All', icon: 'list', has: () => true, newScope: 'comments' },
-  { id: 'comments', label: 'Comments', icon: 'comment', has: (a) => a === 'comments' || a === 'both', newScope: 'comments' },
-  { id: 'dms', label: 'DMs', icon: 'message', has: (a) => a === 'dms' || a === 'both', newScope: 'dms' },
-  { id: 'stories', label: 'Stories', icon: 'camera', has: (a) => a === 'story_replies' || a === 'story_mentions', newScope: 'story_replies' },
+/* Automations come in two kinds, and the page has a tab for each: auto-replies, which
+   answer people, and spam filters, which hide or delete comments before any auto-reply
+   sees them. Auto-replies are grouped by where they listen. Switching tabs never touches
+   the automation being written. */
+type Kind = 'replies' | 'filters';
+const KINDS: { id: Kind; label: string; icon: IconName }[] = [
+  { id: 'replies', label: 'Auto-replies', icon: 'message' },
+  { id: 'filters', label: 'Spam filters', icon: 'shield' },
 ];
-const EMPTY: Record<Filter, string> = {
-  all: 'No automations yet. The form beside this makes one: pick where it listens, add a keyword like price, write the DM.',
-  comments: 'No comment automations yet. They DM people who comment a keyword on your reels.',
-  dms: 'No DM automations yet. They answer messages people send straight to your inbox.',
-  stories: 'No story automations yet. They answer replies to your stories, or thank people who mention you.',
-};
+const REPLY_GROUPS: { title: string; has: (a: AppliesTo) => boolean }[] = [
+  { title: 'On comments', has: (a) => a === 'comments' },
+  { title: 'In DMs', has: (a) => a === 'dms' },
+  { title: 'On comments and DMs', has: (a) => a === 'both' },
+  { title: 'On stories', has: (a) => a === 'story_replies' || a === 'story_mentions' },
+];
+const kindOf = (r: Rule): Kind => (isFilter(r) ? 'filters' : 'replies');
 
 /* The dashboard is four tabs, one job each, the way an app on a phone is laid out:
    Home (how tonight is going), Automations, Activity and Account. Trying an automation
@@ -122,10 +126,11 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
   const [activity, setActivity] = useState<Activity[]>([]);
   const [composing, setComposing] = useState(false);
   const [editing, setEditing] = useState<Rule | null>(null);
-  // Which automations the list shows; where a new one starts listening; and a counter that
-  // starts a fresh new-automation form
-  const [filter, setFilter] = useState<Filter>('all');
-  const [newScope, setNewScope] = useState<AppliesTo>('comments');
+  // Which kind the list shows (and a new automation is); and a counter that starts a fresh
+  // new-automation form
+  const [kind, setKind] = useState<Kind>('replies');
+  // What the editor holds; separate from the tab, so looking at the other kind keeps a draft
+  const [formKind, setFormKind] = useState<Kind>('replies');
   const [draft, setDraft] = useState(0);
   // Whether the editor holds unsaved work. A ref, because only the guards below read it.
   const unsaved = useRef(false);
@@ -209,13 +214,45 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
     return true;
   }
 
-  function startNew(scope: AppliesTo = FILTERS.find((f) => f.id === filter)!.newScope) {
+  function startNew(next: Kind = kind) {
     if (!okToDiscard()) return;
     setEditing(null);
-    setNewScope(scope);
+    setKind(next);
+    setFormKind(next);
     setDraft((n) => n + 1);
     setComposing(true);
     setTab('automations');
+  }
+
+  function openRule(rule: Rule) {
+    if (rule.id === editing?.id) return;
+    if (!okToDiscard()) return;
+    setEditing(rule);
+    setFormKind(kindOf(rule));
+    setComposing(true);
+  }
+
+  async function onRulesChanged() {
+    await loadRules();
+    await refreshMe().catch(() => {});
+  }
+
+  async function onEditorSaved(saved: Rule) {
+    unsaved.current = false;
+    setEditing(null);
+    setComposing(false);
+    setFirstRun(false);
+    setKind(kindOf(saved));
+    setFormKind(kindOf(saved));
+    setDraft((n) => n + 1);
+    await onRulesChanged();
+  }
+
+  function onEditorCancel() {
+    unsaved.current = false;
+    setEditing(null);
+    setComposing(false);
+    setDraft((n) => n + 1);
   }
 
   function closeEditor() {
@@ -347,7 +384,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                 </p>
               </div>
               <div className="quick">
-                <button className="btn btn-primary" onClick={() => startNew()}>
+                <button className="btn btn-primary" onClick={() => startNew('replies')}>
                   <Icon name="plus" size={18} />
                   New automation
                 </button>
@@ -415,106 +452,126 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                 {active} of {me.plan.automations_limit} switched on. Paused ones don’t count.
               </p>
             </div>
-            <div className="groups" role="group" aria-label="Show">
-              {FILTERS.map((f) => {
-                const count = rules.filter((r) => f.has(r.applies_to ?? 'comments')).length;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    aria-pressed={filter === f.id}
-                    className={filter === f.id ? 'on' : ''}
-                    onClick={() => setFilter(f.id)}
-                  >
-                    <Icon name={f.icon} size={16} />
-                    {f.label}
-                    <span className="count">{count}</span>
-                  </button>
-                );
-              })}
+            <div className="groups" role="tablist" aria-label="Kind of automation">
+              {KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={kind === k.id}
+                  className={kind === k.id ? 'on' : ''}
+                  onClick={() => setKind(k.id)}
+                >
+                  <Icon name={k.icon} size={16} />
+                  {k.label}
+                  <span className="count">{rules.filter((r) => kindOf(r) === k.id).length}</span>
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="auto-body">
             <section className="auto-list" aria-label="Your automations">
               <div className="auto-list-head">
-                <span className="muted small">
-                  {rules.length} automation{rules.length === 1 ? '' : 's'} · {active} on
-                </span>
+                <p className="muted small">
+                  {kind === 'replies'
+                    ? 'Answer comments, DMs and stories with a DM.'
+                    : 'Hide or delete spam comments before any auto-reply sees them. A filter on one reel goes first there.'}
+                </p>
                 <button className="btn btn-primary btn-sm" onClick={() => startNew()}>
                   <Icon name="plus" size={16} />
-                  New
+                  {kind === 'replies' ? 'New auto-reply' : 'New spam filter'}
                 </button>
               </div>
-              {rulesLoaded && (
+              {rulesLoaded && kind === 'filters' && (
                 <RuleList
-                  rules={rules.filter((r) => FILTERS.find((f) => f.id === filter)!.has(r.applies_to ?? 'comments'))}
+                  rules={rules.filter(isFilter)}
                   allRules={rules}
                   selectedId={editing?.id ?? null}
-                  emptyText={EMPTY[filter]}
-                  onEdit={(rule) => {
-                    if (rule.id === editing?.id) return;
-                    if (!okToDiscard()) return;
-                    setEditing(rule);
-                    setComposing(true);
-                  }}
-                  onChanged={async () => {
-                    await loadRules();
-                    await refreshMe().catch(() => {});
-                  }}
+                  emptyText="No spam filters yet. One can hide comments with links, tag spam or words you choose, on every reel or just one."
+                  onEdit={openRule}
+                  onChanged={onRulesChanged}
                   onError={setError}
                 />
               )}
-              {/* Spam control lives next to the automations it protects (and on Account) */}
-              <details className="spam-panel">
-                <summary>
-                  <Icon name="shield" size={16} />
-                  <span>
-                    <b>Spam control</b>
-                    <small className="muted">{safetySummary(me)}</small>
-                  </span>
-                  <Icon name="chevronRight" size={15} />
-                </summary>
-                <p className="small muted">
-                  For every automation. Held-back replies show in Activity as <b>Skipped</b>; spam
-                  comments can be hidden or deleted. Each automation can also send once per person, in its Reply step.
-                </p>
-                <SafetyCard me={me} onSaved={onMeChange} bare />
-              </details>
+              {rulesLoaded && kind === 'replies' && (() => {
+                const replies = rules.filter((r) => !isFilter(r));
+                if (replies.length === 0) {
+                  return (
+                    <p className="empty">
+                      No auto-replies yet. Make one: pick where it listens, add a keyword like <strong>price</strong>, write the DM.
+                    </p>
+                  );
+                }
+                return REPLY_GROUPS.map((g) => {
+                  const items = replies.filter((r) => g.has(r.applies_to ?? 'comments'));
+                  if (items.length === 0) return null;
+                  return (
+                    <section key={g.title} className="rule-group" aria-label={g.title}>
+                      <h3 className="rule-group-title">
+                        {g.title} <span className="count">{items.length}</span>
+                      </h3>
+                      <RuleList
+                        rules={items}
+                        allRules={rules}
+                        selectedId={editing?.id ?? null}
+                        onEdit={openRule}
+                        onChanged={onRulesChanged}
+                        onError={setError}
+                      />
+                    </section>
+                  );
+                });
+              })()}
+              {kind === 'replies' && (
+                <details className="spam-panel">
+                  <summary>
+                    <Icon name="shield" size={16} />
+                    <span>
+                      <b>Reply limits</b>
+                      <small className="muted">{safetySummary(me)}</small>
+                    </span>
+                    <Icon name="chevronRight" size={15} />
+                  </summary>
+                  <p className="small muted">
+                    For every auto-reply. Held-back replies show in Activity as <b>Skipped</b>.
+                  </p>
+                  <SafetyCard me={me} onSaved={onMeChange} bare />
+                </details>
+              )}
             </section>
 
             <section className="card auto-editor">
               <button className="link back auto-back" onClick={closeEditor}>
                 <Icon name="chevronLeft" size={16} /> All automations
               </button>
+              {formKind === 'filters' ? (
+                <FilterForm
+                  key={editing?.id ?? `new-filter-${draft}`}
+                  media={media}
+                  mediaLoading={mediaLoading}
+                  mediaError={mediaError}
+                  editing={editing}
+                  rules={rules}
+                  onDirtyChange={onDirtyChange}
+                  onSaved={onEditorSaved}
+                  onCancel={onEditorCancel}
+                />
+              ) : (
               <RuleForm
                 key={editing?.id ?? `new-${draft}`}
                 media={media}
                 mediaLoading={mediaLoading}
                 mediaError={mediaError}
                 editing={editing}
-                scope={newScope}
                 rules={rules}
                 safety={me.safety}
                 profile={{ username: me.username, picture: me.profile_picture_url }}
                 onDirtyChange={onDirtyChange}
-                onSaved={async (saved) => {
-                  unsaved.current = false;
-                  setEditing(null);
-                  setComposing(false);
-                  setFirstRun(false);
-                  if (!FILTERS.find((f) => f.id === filter)!.has(saved.applies_to)) setFilter('all');
-                  setDraft((n) => n + 1);
-                  await loadRules();
-                  await refreshMe().catch(() => {});
-                }}
-                onCancel={() => {
-                  unsaved.current = false;
-                  setEditing(null);
-                  setComposing(false);
-                  setDraft((n) => n + 1);
-                }}
+                onSaved={onEditorSaved}
+                onCancel={onEditorCancel}
               />
+              )}
             </section>
           </div>
         </div>
@@ -542,7 +599,6 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
             onDisconnected={onDisconnected}
             onDeleted={onDeleted}
             onError={setError}
-            onMeChange={onMeChange}
           />
         )}
       </main>
@@ -564,7 +620,6 @@ function AccountTab({
   onDisconnected,
   onDeleted,
   onError,
-  onMeChange,
 }: {
   user: User;
   me: Me;
@@ -573,7 +628,6 @@ function AccountTab({
   onDisconnected: () => void;
   onDeleted: () => void;
   onError: (message: string) => void;
-  onMeChange: (me: Me) => void;
 }) {
   async function disconnect() {
     const ok = window.confirm(
@@ -663,7 +717,6 @@ function AccountTab({
               </button>
             </div>
           </section>
-          <SafetyCard me={me} onSaved={onMeChange} />
         </div>
 
         <div className="stack">

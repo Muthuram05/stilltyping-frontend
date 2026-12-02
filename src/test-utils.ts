@@ -39,7 +39,7 @@ export const plan = (overrides: Partial<Plan> = {}): Plan => ({
   state: 'ok',
   resets_at: '2026-12-31T18:30:00Z',
   active_automations: 1,
-  automations_limit: 5,
+  automations_limit: 50,
   referral: { code: 'ABCD2345', link: 'https://app.test/?ref=ABCD2345', bonus: 0, bonus_max: 2000, per_invite: 500, invited: 0 },
   asked_for_more: false,
   ...overrides,
@@ -75,12 +75,6 @@ export const safety = (overrides: Partial<Safety> = {}): Safety => ({
   reply_cooldown_minutes: 0,
   blocked_words: [],
   blocked_users: [],
-  moderation_words: [],
-  moderation_action: 'hide',
-  hide_links: false,
-  hide_mention_spam: false,
-  hide_repeats: false,
-  hide_blocked_users: false,
   ...overrides,
 });
 
@@ -106,10 +100,27 @@ export const rule = (overrides: Partial<Rule> = {}): Rule => ({
   public_reply: 'Check your DMs',
   enabled: true,
   once_per_person: true,
+  action: 'reply',
+  catches: [],
   sent_count: 12,
   created_at: '2026-10-01T10:00:00Z',
   ...overrides,
 });
+
+/** A spam filter automation. */
+export const filterRule = (overrides: Partial<Rule> = {}): Rule =>
+  rule({
+    id: 'f1',
+    name: 'Hide: scam, links',
+    keywords: ['scam'],
+    dm_message: '',
+    public_reply: null,
+    once_per_person: false,
+    action: 'hide',
+    catches: ['links'],
+    sent_count: 3,
+    ...overrides,
+  });
 
 export const activity = (overrides: Partial<Activity> = {}): Activity => ({
   id: 1,

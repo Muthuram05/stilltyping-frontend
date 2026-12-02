@@ -12,6 +12,8 @@ import { LANG_NAME, langOf, PACKS, packWords, type Lang } from "../languages";
 import {
   blockedWord,
   collisions,
+  filterTakes,
+  findFilter,
   findMatching,
   normalize,
   parseKeywords,
@@ -82,7 +84,39 @@ function initialForm(rule: Rule | null, scope: AppliesTo): RuleInput {
     dm_message: rule?.dm_message ?? "",
     public_reply: rule?.public_reply ?? "",
     once_per_person: rule?.once_per_person ?? true,
+    action: "reply",
+    catches: [],
   };
+}
+
+/** The name the server gives an auto-reply left unnamed. */
+const ANY_NAME: Record<AppliesTo, string> = {
+  comments: "Any comment",
+  dms: "Any DM",
+  both: "Any comment or DM",
+  story_replies: "Any story reply",
+  story_mentions: "Story mentions",
+};
+
+/** Spam filters that remove comments this auto-reply would answer. */
+function Removed({ items }: { items: { filter: MatchRule; example: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="collide collide-lose" role="status" aria-label="Removed by spam filters">
+      <p className="collide-title">
+        <Icon name="shield" size={15} />
+        A spam filter removes some of these comments first
+      </p>
+      <ul>
+        {items.map(({ filter, example }) => (
+          <li key={filter.id}>
+            <b>{filter.name}</b> {filter.action === "delete" ? "deletes" : "hides"} a comment saying “{example}”, so
+            nobody gets this DM for it.
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 const splitKeywords = (text: string) =>
@@ -157,7 +191,15 @@ function TryIt({
   } else if (text.trim()) {
     const blocked = blockedWord(text, safety?.blocked_words ?? []);
     const winner = findMatching([...others, draft], mediaId, text, src);
-    if (blocked && winner) {
+    const removed = src === "comment" ? findFilter(others, mediaId, text) : null;
+    if (removed) {
+      result = (
+        <p className="try-no">
+          Spam filter <b>{removed.rule.name}</b> {removed.rule.action === "delete" ? "deletes" : "hides"} this comment
+          first ({removed.reason}), so nobody gets a DM.
+        </p>
+      );
+    } else if (blocked && winner) {
       result = <p className="try-no">Spam control skips this: it contains the blocked word “{blocked}”.</p>;
     } else if (winner === draft) {
       result = (
@@ -364,12 +406,17 @@ export default function RuleForm({
       applies_to: form.applies_to,
       keywords: mention ? [] : parseKeywords(form.keywords),
       created_at: editing?.created_at ?? new Date().toISOString(),
+      action: "reply",
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editing, form, matchType, mention],
   );
   const others = useMemo(() => rules.filter((r) => r.id !== editing?.id && r.enabled), [rules, editing]);
+  // (`others` includes spam filters: findMatching and collisions skip them, Try it and
+  // filterTakes use them)
   const overlaps = useMemo(() => collisions(draft, others), [draft, others]);
+  const removedBy = useMemo(() => filterTakes(draft, others), [draft, others]);
+  const autoName = (mention ? "" : parseKeywords(form.keywords).join(", ")).slice(0, 80) || ANY_NAME[form.applies_to];
 
   return (
     <form
@@ -522,6 +569,7 @@ export default function RuleForm({
               </div>
             )}
             <Collisions items={overlaps} />
+            <Removed items={removedBy} />
           </>
         )}
 
@@ -548,30 +596,18 @@ export default function RuleForm({
                   <span>{form.dm_message.length}/{DM_LIMIT}</span>
                 </div>
               </div>
-              <div className="field-pair">
-                {canReplyPublicly && (
-                  <div className="field">
-                    <label htmlFor="public_reply">Public reply <span className="muted">(optional)</span></label>
-                    <input
-                      id="public_reply"
-                      maxLength={300}
-                      value={form.public_reply}
-                      onChange={(e) => set("public_reply", e.target.value)}
-                      placeholder="Sent! Check your DMs 📩"
-                    />
-                  </div>
-                )}
+              {canReplyPublicly && (
                 <div className="field">
-                  <label htmlFor="name">Name <span className="muted">(optional)</span></label>
+                  <label htmlFor="public_reply">Public reply under the comment <span className="muted">(optional)</span></label>
                   <input
-                    id="name"
-                    maxLength={80}
-                    value={form.name}
-                    onChange={(e) => set("name", e.target.value)}
-                    placeholder="e.g. Price reel"
+                    id="public_reply"
+                    maxLength={300}
+                    value={form.public_reply}
+                    onChange={(e) => set("public_reply", e.target.value)}
+                    placeholder="Sent! Check your DMs 📩"
                   />
                 </div>
-              </div>
+              )}
               <label className="toggle-row">
                 <input
                   type="checkbox"
@@ -622,9 +658,19 @@ export default function RuleForm({
                   <div><dt>Public reply</dt><dd>{form.public_reply}</dd></div>
                 )}
                 <div><dt>Repeats</dt><dd>{form.once_per_person ? "Once per person" : "Every time they ask"}</dd></div>
-                <div><dt>Name</dt><dd>{form.name.trim() || keywords[0] || "Untitled"}</dd></div>
               </dl>
+              <div className="field">
+                <label htmlFor="name">Name in your list <span className="muted">(only you see it)</span></label>
+                <input
+                  id="name"
+                  maxLength={80}
+                  value={form.name}
+                  onChange={(e) => set("name", e.target.value)}
+                  placeholder={autoName}
+                />
+              </div>
               <Collisions items={overlaps} />
+              <Removed items={removedBy} />
               <TryIt
                 draft={draft}
                 others={others}
@@ -662,7 +708,7 @@ export default function RuleForm({
         ) : (
           <>
             {editing && (
-              <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => void save()}>
+              <button type="button" className="btn btn-ghost btn-save-now" disabled={saving} onClick={() => void save()}>
                 {saving ? "Saving…" : "Save changes"}
               </button>
             )}

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { activity, jsonError, loggedInApi, me, mockApi, plan, rule, session } from './test-utils';
+import { activity, filterRule, jsonError, loggedInApi, me, mockApi, plan, rule, session } from './test-utils';
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
@@ -110,7 +110,7 @@ describe('dashboard', () => {
     expect(window.location.hash).toBe('#automations');
     const ruleItem = await screen.findByRole('listitem', { name: 'Free guide' });
     expect(within(ruleItem).getByText('12 DMs sent', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText('1 of 5 switched on. Paused ones don’t count.')).toBeInTheDocument();
+    expect(screen.getByText('1 of 50 switched on. Paused ones don’t count.')).toBeInTheDocument();
 
     // Trying an automation out happens in the editor now, so there is no Test tab
     const nav = screen.getByRole('navigation', { name: 'Sections' });
@@ -142,13 +142,14 @@ describe('dashboard', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     render(<App />);
     await openTab('Automations');
-    await userEvent.click(await screen.findByRole('button', { name: 'New' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New auto-reply' }));
     await userEvent.click(screen.getByRole('button', { name: /Trigger/ }));
     await userEvent.type(screen.getByLabelText('Keywords'), 'price');
 
-    // Filters only filter: the draft stays as it is
-    await userEvent.click(screen.getByRole('button', { name: /DMs/, pressed: false }));
-    await userEvent.click(screen.getByRole('button', { name: /Stories/ }));
+    // Looking at the spam filters and back keeps the draft as it is
+    await userEvent.click(screen.getByRole('tab', { name: /Spam filters/ }));
+    expect(screen.getByLabelText('Keywords')).toHaveValue('price');
+    await userEvent.click(screen.getByRole('tab', { name: /Auto-replies/ }));
     expect(screen.getByLabelText('Keywords')).toHaveValue('price');
     expect(confirm).not.toHaveBeenCalled();
 
@@ -158,38 +159,43 @@ describe('dashboard', () => {
     expect(screen.getByLabelText('Keywords')).toHaveValue('price');
 
     // "New" asks first; saying no keeps the draft
-    await userEvent.click(screen.getByRole('button', { name: 'New' }));
+    await userEvent.click(screen.getByRole('button', { name: 'New auto-reply' }));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText('Keywords')).toHaveValue('price');
     // Saying yes starts again
-    await userEvent.click(screen.getByRole('button', { name: 'New' }));
+    await userEvent.click(screen.getByRole('button', { name: 'New auto-reply' }));
     expect(screen.getByRole('radiogroup', { name: 'Where should it listen?' })).toBeInTheDocument();
     confirm.mockRestore();
   });
 
-  it('shows spam control on the Automations screen too', async () => {
+  it('shows reply limits on the Automations screen too', async () => {
     const api = loggedInApi({
       'PUT /api/account/safety': (body: unknown) => me({ safety: body as never }),
     });
     render(<App />);
     await openTab('Automations');
-    const panel = await screen.findByText('Spam control', { selector: 'b' });
+    const panel = await screen.findByText('Reply limits', { selector: 'b' });
     expect(screen.getByText('max 3 replies an hour per person')).toBeInTheDocument();
     await userEvent.click(panel);
-    const form = within(screen.getAllByRole('form', { name: 'Spam control settings' })[0]);
+    const form = within(screen.getAllByRole('form', { name: 'Reply limits settings' })[0]);
     await userEvent.type(form.getByLabelText('Never answer messages with'), 'scam');
     await userEvent.click(form.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/1 blocked word/)).toBeInTheDocument();
     expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ blocked_words: ['scam'] });
   });
 
-  it('saves spam control from the Account tab', async () => {
+  it('keeps reply limits in one place: beside the auto-replies, not on Account', async () => {
     const api = loggedInApi({
       'PUT /api/account/safety': (body: unknown) => me({ safety: body as never }),
     });
     render(<App />);
     await openTab('Account');
-    const card = within(screen.getByRole('region', { name: 'Spam control' }));
+    expect(await screen.findByRole('heading', { name: 'Sign-in' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Reply limits' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Reply limits settings' })).not.toBeInTheDocument();
+    await openTab('Automations');
+    await userEvent.click(await screen.findByText('Reply limits', { selector: 'b' }));
+    const card = within(screen.getByRole('form', { name: 'Reply limits settings' }));
     await userEvent.selectOptions(card.getByLabelText('After answering someone, wait'), '60');
     await userEvent.type(card.getByLabelText('Never answer messages with'), 'free money');
     await userEvent.type(card.getByLabelText('Never answer these accounts'), '@bot_1');
@@ -216,28 +222,87 @@ describe('dashboard', () => {
     expect(screen.getByText(/mentioned you/)).toBeInTheDocument();
   });
 
-  it('removes spam comments: words, switches, hide or delete', async () => {
-    const api = loggedInApi({
-      'PUT /api/account/safety': (body: unknown) => me({ safety: { ...me().safety, ...(body as object), moderation_words: ['scam'] } }),
+  it('splits automations into auto-replies, grouped by where they listen, and spam filters', async () => {
+    loggedInApi({
+      'GET /api/rules': [
+        rule(),
+        rule({ id: 'r2', name: 'Inbox hello', applies_to: 'dms' }),
+        rule({ id: 'r3', name: 'Story thanks', applies_to: 'story_mentions', match_type: 'any', keywords: [] }),
+        filterRule(),
+      ],
     });
     render(<App />);
-    await openTab('Account');
-    const card = within(screen.getByRole('region', { name: 'Spam control' }));
-    await userEvent.type(card.getByLabelText('Remove comments with'), 'scam');
-    await userEvent.click(card.getByRole('checkbox', { name: /Links and phone numbers/ }));
-    await userEvent.click(card.getByRole('checkbox', { name: /The same comment again/ }));
-    await userEvent.click(card.getByRole('radio', { name: /Delete/ }));
-    await userEvent.click(card.getByRole('button', { name: 'Save' }));
-    expect(await card.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
-    expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
-      moderation_words: ['scam'],
-      moderation_action: 'delete',
-      hide_links: true,
-      hide_repeats: true,
-      hide_mention_spam: false,
-    });
     await openTab('Automations');
-    expect(await screen.findByText(/deletes spam comments/)).toBeInTheDocument();
+    const tabs = await screen.findByRole('tablist', { name: 'Kind of automation' });
+    expect(within(tabs).getByRole('tab', { name: /Auto-replies/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tabs).getByRole('tab', { name: /Auto-replies/ })).toHaveTextContent('3');
+    expect(within(tabs).getByRole('tab', { name: /Spam filters/ })).toHaveTextContent('1');
+    expect(screen.getByRole('region', { name: 'On comments' })).toHaveTextContent('Free guide');
+    expect(screen.getByRole('region', { name: 'In DMs' })).toHaveTextContent('Inbox hello');
+    expect(screen.getByRole('region', { name: 'On stories' })).toHaveTextContent('Story thanks');
+    expect(screen.queryByText('Hide: scam, links')).not.toBeInTheDocument();
+
+    await userEvent.click(within(tabs).getByRole('tab', { name: /Spam filters/ }));
+    expect(screen.getByRole('listitem', { name: 'Hide: scam, links' })).toBeInTheDocument();
+    expect(screen.queryByText('Free guide', { selector: '.rule-title' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Reply limits', { selector: 'b' })).not.toBeInTheDocument();
+  });
+
+  it('makes a spam filter for one reel: catch, delete, try it, save', async () => {
+    const api = loggedInApi({
+      'POST /api/rules': (body: unknown) => filterRule({ id: 'f9', ...(body as object), keywords: ['scam'] }),
+    });
+    render(<App />);
+    await openTab('Automations');
+    await userEvent.click(await screen.findByRole('tab', { name: /Spam filters/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'New spam filter' }));
+    const editor = within(await screen.findByRole('form', { name: 'New spam filter' }));
+    await userEvent.click(await editor.findByRole('radio', { name: /Caption reel2/ }));
+    await userEvent.type(editor.getByLabelText('Remove comments with these words'), 'scam');
+    await userEvent.click(editor.getByRole('checkbox', { name: /Tagging 3 or more accounts/ }));
+    await userEvent.click(editor.getByRole('button', { name: /Next: Action/ }));
+    await userEvent.click(editor.getByRole('radio', { name: /Delete it/ }));
+    await userEvent.click(editor.getByRole('button', { name: /Next: Review/ }));
+    expect(editor.getByLabelText(/Name in your list/)).toHaveAttribute('placeholder', 'Delete: scam, links, tag spam');
+    const tryIt = within(editor.getByRole('region', { name: 'Try it' }));
+    await userEvent.type(tryIt.getByLabelText('Try a comment'), 'check bit.ly/x');
+    expect(tryIt.getByText(/This filter deletes it: it has a link/)).toBeInTheDocument();
+    await userEvent.clear(tryIt.getByLabelText('Try a comment'));
+    await userEvent.type(tryIt.getByLabelText('Try a comment'), 'link please');
+    expect(tryIt.getByText(/Your auto-reply/)).toHaveTextContent('Free guide');
+    await userEvent.click(editor.getByRole('button', { name: 'Create filter' }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST' && c.path === '/api/rules')).toBe(true));
+    expect(api.calls.find((c) => c.method === 'POST' && c.path === '/api/rules')?.body).toMatchObject({
+      action: 'delete',
+      applies_to: 'comments',
+      media_id: 'reel2',
+      keywords: 'scam',
+      catches: ['links', 'mentions'],
+      dm_message: '',
+    });
+  });
+
+  it('switches a filter between hide and delete right from the list', async () => {
+    const api = loggedInApi({
+      'GET /api/rules': [filterRule()],
+      'PUT /api/rules/f1': (body: unknown) => filterRule(body as object),
+    });
+    render(<App />);
+    await openTab('Automations');
+    await userEvent.click(await screen.findByRole('tab', { name: /Spam filters/ }));
+    const card = within(screen.getByRole('listitem', { name: 'Hide: scam, links' }));
+    await userEvent.click(card.getByRole('radio', { name: 'Delete' }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ action: 'delete', catches: ['links'] });
+  });
+
+  it('warns an auto-reply when a spam filter takes its comments', async () => {
+    loggedInApi({ 'GET /api/rules': [rule(), filterRule({ keywords: ['link'] })] });
+    render(<App />);
+    await openTab('Automations');
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Free guide' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Next: Trigger/ }));
+    expect(await screen.findByText(/A spam filter removes some of these comments first/)).toBeInTheDocument();
   });
 
   it('shows hidden comments in Activity and can show them again', async () => {
@@ -331,12 +396,12 @@ describe('dashboard', () => {
   it('shows the automation limit when switching one on', async () => {
     loggedInApi({
       'GET /api/rules': [rule({ enabled: false })],
-      'PATCH /api/rules/r1': jsonError(409, 'The free plan runs 5 automations at once. Pause one to switch this on.'),
+      'PATCH /api/rules/r1': jsonError(409, 'The free plan runs 50 automations at once. Pause one to switch this on.'),
     });
     render(<App />);
     await openTab('Automations');
     await userEvent.click(await screen.findByRole('button', { name: 'Resume' }));
-    expect(await screen.findByText(/runs 5 automations at once/)).toBeInTheDocument();
+    expect(await screen.findByText(/runs 50 automations at once/)).toBeInTheDocument();
   });
 
   it('deletes the account after confirmation', async () => {

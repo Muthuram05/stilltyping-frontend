@@ -46,8 +46,8 @@ it('walks listen → reel → trigger → reply → review and creates the autom
   await next();
   await user.type(screen.getByLabelText('Send them this DM'), 'Hey {{username}! https://x.co');
   await user.type(screen.getByLabelText(/Public reply/), 'Check DMs');
-  await user.type(screen.getByLabelText(/Name/), 'Morning');
   await next();
+  await user.type(screen.getByLabelText(/Name in your list/), 'Morning');
 
   // The review draws it as Instagram, with the signed-in account
   const preview = screen.getByLabelText('Preview on Instagram');
@@ -68,6 +68,8 @@ it('walks listen → reel → trigger → reply → review and creates the autom
     dm_message: 'Hey {username}! https://x.co',
     public_reply: 'Check DMs',
     once_per_person: true,
+    action: 'reply',
+    catches: [],
   });
 });
 

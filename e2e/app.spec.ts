@@ -86,8 +86,8 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   await page.getByLabel('Send them this DM').fill("Hey {username}! Here's the template: https://example.com/budget");
   await expect(page.getByLabel('DM preview')).toContainText('Hey @your_follower!');
   await page.getByLabel(/Public reply/).fill('Sent! Check your DMs 📩');
-  await page.getByLabel(/^Name/).fill('Budget reel');
   await page.getByRole('button', { name: 'Next: Review' }).click();
+  await page.getByLabel(/^Name in your list/).fill('Budget reel');
   // The review is drawn as Instagram, with the connected account
   const preview = page.getByLabel('Preview on Instagram');
   await expect(preview.getByText("Hey @your_follower! Here's the template: https://example.com/budget")).toBeVisible();
@@ -145,7 +145,7 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
 
   // 5. Resume + edit to "all reels" -> comments on any reel work
   await rule.getByRole('button', { name: 'Resume' }).click();
-  await rule.getByRole('button', { name: 'Edit' }).click();
+  await rule.getByRole('button', { name: 'Open Budget reel' }).click();
   await expect(page.getByRole('heading', { name: 'Edit automation' })).toBeVisible();
   await page.getByRole('radio', { name: /All reels/ }).click();
   await page.getByRole('button', { name: 'Save changes' }).click();
@@ -159,7 +159,7 @@ test('full flow: create automation, comment, receive DM, pause, edit, delete', a
   // 6. Delete
   page.once('dialog', (d) => d.accept());
   await rule.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText(/automations yet/)).toBeVisible();
+  await expect(page.getByText(/auto-replies yet/)).toBeVisible();
 });
 
 test('validation errors are shown in the form', async ({ page }) => {
@@ -207,4 +207,34 @@ test('privacy policy page is public', async ({ page }) => {
 test('no horizontal scrolling', async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('spam filter: hides link spam on one reel, and it can be shown again', async ({ page }) => {
+  const run = randomUUID().slice(0, 8);
+  // On a phone the empty form covers the list: go back to it first
+  const back = page.getByRole('button', { name: 'All automations' });
+  if (await back.isVisible()) await back.click();
+  await page.getByRole('tab', { name: /Spam filters/ }).click();
+  await page.getByRole('button', { name: 'New spam filter' }).click();
+  const editor = page.getByRole('form', { name: 'New spam filter' });
+  await editor.getByRole('radio', { name: /Free budget template/ }).click();
+  await expect(editor.getByRole('checkbox', { name: /Links and phone numbers/ })).toBeChecked();
+  await editor.getByRole('button', { name: 'Next: Action' }).click();
+  await editor.getByRole('button', { name: 'Next: Review' }).click();
+  await editor.getByLabel(/^Name in your list/).fill(`No links ${run}`);
+  await editor.getByRole('button', { name: 'Create filter' }).click();
+  const card = page.getByRole('listitem', { name: `No links ${run}` });
+  await expect(card).toContainText('Catches');
+
+  // On that reel, a link is hidden; on another reel it stays
+  await comment(page.request, { id: `s1-${run}`, text: 'follow me bit.ly/xyz', username: `spam_${run}`, media: 'reel1' });
+  await comment(page.request, { id: `s2-${run}`, text: 'follow me bit.ly/xyz', username: `spam_${run}`, media: 'reel2' });
+  await openTab(page, 'Activity');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const hidden = page.locator('.act', { hasText: `spam_${run}` });
+  await expect(hidden).toHaveCount(1);
+  await expect(hidden).toContainText('Hidden');
+  await expect(hidden).toContainText('Has a link');
+  await hidden.getByRole('button', { name: 'Unhide' }).click();
+  await expect(hidden).toContainText('Shown again');
 });

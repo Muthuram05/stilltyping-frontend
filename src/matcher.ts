@@ -3,7 +3,7 @@
  * which automation answers what before anything is saved: the "Try it" box, and the
  * warnings when two automations want the same comment. Keep the two in step.
  */
-import type { AppliesTo, MatchType } from './types';
+import type { Action, AppliesTo, Catch, MatchType } from './types';
 
 /** Where an event comes from. */
 export type Source = 'comment' | 'dm' | 'story' | 'mention';
@@ -62,7 +62,12 @@ export interface MatchRule {
   applies_to: AppliesTo;
   keywords: string[];
   created_at: string;
+  /** "reply" (the default), or "hide"/"delete" for a spam filter. */
+  action?: Action;
+  catches?: Catch[];
 }
+
+export const isFilter = (r: Pick<MatchRule, 'action'>) => r.action === 'hide' || r.action === 'delete';
 
 /* Tamil, Telugu, Kannada and Malayalam glue endings onto words: விலை is also விலையை.
    There a keyword also matches a word starting with it, if the next letter starts a new
@@ -113,6 +118,7 @@ export function findMatching<R extends MatchRule>(
       .filter(
         (r) =>
           r.enabled &&
+          !isFilter(r) &&
           LISTENERS[src].includes(r.applies_to) &&
           (src === 'comment' ? r.media_id === null || r.media_id === mediaId : r.media_id === null) &&
           (src === 'mention' || matchesText(r, text)),
@@ -165,12 +171,14 @@ export function collisions(rule: MatchRule, others: MatchRule[]): Collision[] {
   const found: Collision[] = [];
   for (const other of others) {
     if (!other.enabled || other.id === rule.id) continue;
+    // Spam filters compete with spam filters, replies with replies (filterTakes covers the rest)
+    if (isFilter(rule) !== isFilter(other)) continue;
     const shared = sourcesOf(rule.applies_to).filter((s) => sourcesOf(other.applies_to).includes(s));
     const source = shared[0];
     if (!source) continue;
     // Two reels never share a comment
     if (source === 'comment' && rule.media_id && other.media_id && rule.media_id !== other.media_id) continue;
-    const example = sharedText(rule, other);
+    const example = isFilter(rule) ? sharedCatch(rule, other) : sharedText(rule, other);
     if (example === null) continue;
     const loses = priority(other, rule) < 0;
     const because = (rule.media_id === null) !== (other.media_id === null) ? 'pinned' : 'older';
@@ -187,4 +195,65 @@ export function blockedWord(text: string, blocked: string[]): string | null {
     if (w && hasPhrase(t, w)) return w;
   }
   return null;
+}
+
+/* ---------- spam filters (ca-backend app/moderation.py) ---------- */
+
+export const CATCH_LABEL: Record<Catch, string> = {
+  links: 'links',
+  mentions: 'tag spam',
+  repeats: 'repeats',
+  blocked: 'blocked accounts',
+};
+
+// Bare domains with an unambiguous ending; endings that are also words ("available.in
+// blue") only with a path after them
+const LINK =
+  /https?:\/\/|www\.|\b(?:wa|t)\.me\/|\bbit\.ly\/|\b[a-z0-9-]{2,}\.(?:com|net|org|io|ly|link|shop|store|xyz|info|site|online|club)\b|\b[a-z0-9-]{2,}\.(?:in|co|me|app|live|top)\//i;
+const PHONE = /\+?\d(?:[\s-]?\d){9,}/;
+
+/** Why this filter catches the comment, if it does. Repeats and blocked accounts need
+ *  who wrote it and what they wrote before, so only the server can tell those. */
+export function catchReason(rule: MatchRule, text: string): string | null {
+  const catches = rule.catches ?? [];
+  const word = blockedWord(text, rule.keywords);
+  if (word) return `it contains “${word}”`;
+  if (catches.includes('links')) {
+    if (LINK.test(text)) return 'it has a link';
+    if (PHONE.test(text)) return 'it has a phone number';
+  }
+  if (catches.includes('mentions') && (text.match(/@[\w.]+/g)?.length ?? 0) >= 3) return 'it tags 3 or more accounts';
+  return null;
+}
+
+/** The spam filter that removes this comment, and why: pinned to the reel first, then the oldest. */
+export function findFilter<R extends MatchRule>(rules: R[], mediaId: string | null, text: string): { rule: R; reason: string } | null {
+  for (const rule of rules
+    .filter((r) => r.enabled && isFilter(r) && (r.media_id === null || r.media_id === mediaId))
+    .sort(priority)) {
+    const reason = catchReason(rule, text);
+    if (reason) return { rule, reason };
+  }
+  return null;
+}
+
+/** Something two filters on overlapping reels both catch, if anything. */
+function sharedCatch(a: MatchRule, b: MatchRule): string | null {
+  const both = (a.catches ?? []).filter((c) => (b.catches ?? []).includes(c));
+  if (both.length) return CATCH_LABEL[both[0]];
+  for (const ka of a.keywords) for (const kb of b.keywords) if (hasPhrase(ka, kb) || hasPhrase(kb, ka)) return ka;
+  return null;
+}
+
+/** Spam filters that would remove comments this reply automation is meant to answer. */
+export function filterTakes(reply: MatchRule, rules: MatchRule[]): { filter: MatchRule; example: string }[] {
+  if (isFilter(reply) || !sourcesOf(reply.applies_to).includes('comment')) return [];
+  const out: { filter: MatchRule; example: string }[] = [];
+  for (const f of rules) {
+    if (!f.enabled || !isFilter(f) || f.id === reply.id) continue;
+    if (reply.media_id && f.media_id && reply.media_id !== f.media_id) continue;
+    const said = reply.match_type === 'any' ? f.keywords[0] : reply.keywords.find((k) => catchReason(f, k));
+    if (said) out.push({ filter: f, example: said });
+  }
+  return out;
 }

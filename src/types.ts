@@ -71,6 +71,11 @@ export interface Media {
   timestamp: string;
 }
 
+/** What an automation does: answer, or (a spam filter) hide or delete the comment. */
+export type Action = 'reply' | 'hide' | 'delete';
+/** What a spam filter catches besides its words. */
+export type Catch = 'links' | 'mentions' | 'repeats' | 'blocked';
+
 /** Where an automation listens. */
 export type AppliesTo = 'comments' | 'dms' | 'both' | 'story_replies' | 'story_mentions';
 
@@ -88,6 +93,9 @@ export interface Rule {
   enabled: boolean;
   /** Answer each person once with this automation. */
   once_per_person: boolean;
+  action: Action;
+  catches: Catch[];
+  /** Replies sent, or for a spam filter, comments removed. */
   sent_count: number;
   created_at: string;
 }
@@ -103,6 +111,8 @@ export interface RuleInput {
   dm_message: string;
   public_reply: string;
   once_per_person: boolean;
+  action: Action;
+  catches: Catch[];
 }
 
 /** Spam control for every automation on the account. */
@@ -110,13 +120,6 @@ export interface Safety {
   reply_cooldown_minutes: number;
   blocked_words: string[];
   blocked_users: string[];
-  /** Comment moderation: remove comments with these words, or that match a switch below. */
-  moderation_words: string[];
-  moderation_action: 'hide' | 'delete';
-  hide_links: boolean;
-  hide_mention_spam: boolean;
-  hide_repeats: boolean;
-  hide_blocked_users: boolean;
 }
 
 export interface Activity {

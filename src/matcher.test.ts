@@ -1,4 +1,4 @@
-import { collisions, findMatching, normalize, type MatchRule } from './matcher';
+import { catchReason, collisions, filterTakes, findFilter, findMatching, normalize, type MatchRule } from './matcher';
 
 const r = (over: Partial<MatchRule>): MatchRule => ({
   id: over.name ?? 'x',
@@ -106,5 +106,34 @@ describe('the six languages', () => {
   it('exact stays exact', () => {
     expect(m('விலை', 'விலை!', 'exact')).toBe(true);
     expect(m('விலை', 'விலையை', 'exact')).toBe(false);
+  });
+});
+
+// The same cases as ca-backend tests/test_moderation.py
+describe('spam filters', () => {
+  const f = (over: Partial<MatchRule> = {}): MatchRule => ({
+    name: 'f', enabled: true, media_id: null, match_type: 'contains', applies_to: 'comments',
+    keywords: [], created_at: '2026-01-01', action: 'hide', catches: ['links'], ...over,
+  });
+
+  it.each(['check my bio bit.ly/abc', 'visit myshop.com', 'mystore.in/sale', 'wa.me/919876543210', 'https://x.co', 'WhatsApp +91 98765 43210'])(
+    'catches %s', (text) => expect(catchReason(f(), text)).not.toBeNull(),
+  );
+  it.each(['Is it available.In blue?', 'price 499', 'size 32 34 36', 'order no 12345'])(
+    'leaves %s', (text) => expect(catchReason(f(), text)).toBeNull(),
+  );
+
+  it('the filter on this reel wins, then the oldest; replies never see filters', () => {
+    const everywhere = f({ name: 'everywhere', keywords: ['scam'], catches: [] });
+    const onReel = f({ name: 'reel', keywords: ['scam'], catches: [], media_id: 'reel1', created_at: '2026-02-01', action: 'delete' });
+    expect(findFilter([everywhere, onReel], 'reel1', 'scam')?.rule.name).toBe('reel');
+    expect(findFilter([everywhere, onReel], 'reel2', 'scam')?.rule.name).toBe('everywhere');
+    expect(findMatching([everywhere], null, 'scam', 'comment')).toBeNull();
+  });
+
+  it('tells an auto-reply which filter takes its comments', () => {
+    const reply = r({ name: 'Links', keywords: ['link'] });
+    expect(filterTakes(reply, [f({ name: 'no links', keywords: ['link'], catches: [] })])[0]?.example).toBe('link');
+    expect(filterTakes(reply, [f({ keywords: ['scam'], catches: [] })])).toEqual([]);
   });
 });
