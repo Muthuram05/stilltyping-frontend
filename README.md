@@ -1,4 +1,4 @@
-# ca-frontend: StillTyping dashboard
+# stilltyping-frontend: StillTyping dashboard
 
 React dashboard for **StillTyping**: when someone comments a keyword (like `link`) on your
 Instagram reel, or sends it to you as a DM, they automatically get your reply. The API lives in
