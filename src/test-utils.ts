@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { Activity, Me, Media, Plan, Rule, Session, User } from './types';
+import type { Activity, Me, Media, Plan, Rule, Session, User, Safety } from './types';
 
 type Handler = unknown | ((body: unknown) => unknown);
 export interface Call {
@@ -67,7 +67,20 @@ export const me = (overrides: Partial<Me> = {}): Me => ({
   token_invalid: false,
   stats: { total_sent: 42, sent_7d: 7, failed_7d: 1 },
   plan: plan(),
-  safety: { reply_cooldown_minutes: 0, blocked_words: [], blocked_users: [] },
+  safety: safety(),
+  ...overrides,
+});
+
+export const safety = (overrides: Partial<Safety> = {}): Safety => ({
+  reply_cooldown_minutes: 0,
+  blocked_words: [],
+  blocked_users: [],
+  moderation_words: [],
+  moderation_action: 'hide',
+  hide_links: false,
+  hide_mention_spam: false,
+  hide_repeats: false,
+  hide_blocked_users: false,
   ...overrides,
 });
 

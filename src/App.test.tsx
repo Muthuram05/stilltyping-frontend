@@ -195,7 +195,7 @@ describe('dashboard', () => {
     await userEvent.type(card.getByLabelText('Never answer these accounts'), '@bot_1');
     await userEvent.click(card.getByRole('button', { name: 'Save' }));
     expect(await card.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
-    expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
       reply_cooldown_minutes: 60,
       blocked_words: ['free money'],
       blocked_users: ['@bot_1'],
@@ -214,6 +214,45 @@ describe('dashboard', () => {
     expect(await screen.findByText('Skipped', { selector: '.pill' })).toBeInTheDocument();
     expect(screen.getByText('Already sent this automation to them once')).toBeInTheDocument();
     expect(screen.getByText(/mentioned you/)).toBeInTheDocument();
+  });
+
+  it('removes spam comments: words, switches, hide or delete', async () => {
+    const api = loggedInApi({
+      'PUT /api/account/safety': (body: unknown) => me({ safety: { ...me().safety, ...(body as object), moderation_words: ['scam'] } }),
+    });
+    render(<App />);
+    await openTab('Account');
+    const card = within(screen.getByRole('region', { name: 'Spam control' }));
+    await userEvent.type(card.getByLabelText('Remove comments with'), 'scam');
+    await userEvent.click(card.getByRole('checkbox', { name: /Links and phone numbers/ }));
+    await userEvent.click(card.getByRole('checkbox', { name: /The same comment again/ }));
+    await userEvent.click(card.getByRole('radio', { name: /Delete/ }));
+    await userEvent.click(card.getByRole('button', { name: 'Save' }));
+    expect(await card.findByRole('button', { name: 'Saved' })).toBeInTheDocument();
+    expect(api.calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
+      moderation_words: ['scam'],
+      moderation_action: 'delete',
+      hide_links: true,
+      hide_repeats: true,
+      hide_mention_spam: false,
+    });
+    await openTab('Automations');
+    expect(await screen.findByText(/deletes spam comments/)).toBeInTheDocument();
+  });
+
+  it('shows hidden comments in Activity and can show them again', async () => {
+    const hidden = activity({ status: 'hidden', error: 'Has a link', comment_text: 'bit.ly/x', rule_id: null, rule_name: null });
+    const api = loggedInApi({
+      'GET /api/activity': [hidden, activity({ id: 2, status: 'deleted', error: 'Contains “scam”' })],
+      'POST /api/activity/1/unhide': { ...hidden, status: 'unhidden' },
+    });
+    render(<App />);
+    await openTab('Activity');
+    expect(await screen.findByText('Hidden', { selector: '.pill' })).toBeInTheDocument();
+    expect(screen.getByText('Deleted', { selector: '.pill' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Unhide' })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Unhide' }));
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST' && c.path === '/api/activity/1/unhide')).toBe(true));
   });
 
   it('opens the form from Home', async () => {

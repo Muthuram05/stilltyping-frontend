@@ -4,6 +4,7 @@ export interface Stats {
   total_sent: number;
   sent_7d: number;
   failed_7d: number;
+  moderated_7d?: number;
 }
 
 export interface Referral {
@@ -109,6 +110,13 @@ export interface Safety {
   reply_cooldown_minutes: number;
   blocked_words: string[];
   blocked_users: string[];
+  /** Comment moderation: remove comments with these words, or that match a switch below. */
+  moderation_words: string[];
+  moderation_action: 'hide' | 'delete';
+  hide_links: boolean;
+  hide_mention_spam: boolean;
+  hide_repeats: boolean;
+  hide_blocked_users: boolean;
 }
 
 export interface Activity {
@@ -120,8 +128,11 @@ export interface Activity {
   media_id: string | null;
   username: string | null;
   comment_text: string | null;
-  /** skipped: spam control held it back, and error says why. */
-  status: 'sent' | 'failed' | 'skipped';
+  /**
+   * skipped: spam control held the reply back. hidden/deleted: moderation removed the
+   * comment (unhidden: shown again). error says why.
+   */
+  status: 'sent' | 'failed' | 'skipped' | 'hidden' | 'deleted' | 'unhidden';
   error: string | null;
   created_at: string;
 }

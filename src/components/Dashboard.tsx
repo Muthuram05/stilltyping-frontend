@@ -6,7 +6,7 @@ import { Icon, type IconName } from '../icons';
 import { runFirstRunTour } from '../tour';
 import type { Activity, AppliesTo, Me, Media, Rule, User } from '../types';
 import SafetyCard, { safetySummary } from './SafetyCard';
-import ActivityLog from './ActivityLog';
+import ActivityLog, { STATUS } from './ActivityLog';
 import { Wordmark } from './AuthShell';
 import { InviteCard, NeedMore, PlanMeter, planNotice, resetDay } from './Plan';
 import RuleForm from './RuleForm';
@@ -476,8 +476,8 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                   <Icon name="chevronRight" size={15} />
                 </summary>
                 <p className="small muted">
-                  For every automation. Held-back replies show in Activity as <b>Skipped</b>.
-                  Each automation can also send once per person, in its Reply step.
+                  For every automation. Held-back replies show in Activity as <b>Skipped</b>; spam
+                  comments can be hidden or deleted. Each automation can also send once per person, in its Reply step.
                 </p>
                 <SafetyCard me={me} onSaved={onMeChange} bare />
               </details>
@@ -711,7 +711,6 @@ function AccountTab({
   );
 }
 
-const STATUS: Record<Activity['status'], string> = { sent: 'Sent', failed: 'Failed', skipped: 'Skipped' };
 
 function Stat({ label, value, tone, of }: { label: string; value: number; tone?: 'bad'; of?: number }) {
   return (

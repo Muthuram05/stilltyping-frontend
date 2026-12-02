@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { jsonError, mockApi, reel, rule } from '../test-utils';
+import { jsonError, mockApi, reel, rule, safety } from '../test-utils';
 import RuleForm from './RuleForm';
 
 const track = vi.fn();
@@ -304,7 +304,7 @@ it('"Try it" on the review says who answers, without sending anything', async ()
   const older = rule({ id: 'old', name: 'Price list', keywords: ['price'], created_at: '2026-01-01T00:00:00Z' });
   const { user, step, next } = setup({
     rules: [older],
-    safety: { reply_cooldown_minutes: 0, blocked_words: ['free money'], blocked_users: [] },
+    safety: safety({ blocked_words: ['free money'] }),
   });
   await step('Trigger');
   await user.type(screen.getByLabelText('Keywords'), 'link');
