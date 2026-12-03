@@ -5,9 +5,10 @@
   // Forwards /api, /auth, /webhook and /healthz to the backend; serves the app otherwise.
   "main": "worker/index.js",
   "vars": {
-    // The Render hostname keeps the repo's ORIGINAL name: do not "fix" ca-backend here to
-    // match the rename, the service is not called stilltyping-backend-elp9 and the proxy
-    // would break. A bare ca-backend.onrender.com belongs to someone else's app.
+    // The Render hostname keeps the repo's ORIGINAL name. Do not "fix" ca-backend here to
+    // match the rename: no such service as stilltyping-backend-elp9 exists, this host is
+    // also registered in the Meta app, and changing it breaks login, the API and the
+    // webhook at once. A bare ca-backend.onrender.com belongs to someone else's app.
     "BACKEND_URL": "https://ca-backend-elp9.onrender.com"
   },
   "assets": {
