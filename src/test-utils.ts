@@ -47,6 +47,7 @@ export const plan = (overrides: Partial<Plan> = {}): Plan => ({
 
 export const user = (overrides: Partial<User> = {}): User => ({
   id: 'u1',
+  analytics_id: 'a'.repeat(32),
   email: 'shop@example.com',
   name: 'Shop Owner',
   picture_url: null,

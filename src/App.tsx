@@ -38,10 +38,13 @@ function Home() {
       .then((s) => {
         setSession(s);
         setState('ready');
-        if (s.account) {
-          identify(s.account);
-          track('dashboard_viewed');
-        }
+        // Identify by the user, not the Instagram account. Someone is a person from the
+        // moment they sign in with Google, which is before any account exists, and has to
+        // stay the same person once they connect one — identifying by the account's hash
+        // would split one person into two and break every funnel across that step.
+        identify(s.user.analytics_id, { instagram_connected: Boolean(s.account) });
+        track('session_started', { instagram_connected: Boolean(s.account) });
+        if (s.account) track('dashboard_viewed');
       })
       .catch((err) => {
         if (!(err instanceof ApiError && err.status === 401)) {

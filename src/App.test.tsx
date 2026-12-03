@@ -3,8 +3,33 @@ import userEvent from '@testing-library/user-event';
 import App from './App';
 import { activity, filterRule, jsonError, loggedInApi, me, mockApi, plan, rule, session } from './test-utils';
 
+const identified: unknown[][] = [];
+const tracked: unknown[][] = [];
+vi.mock('./analytics', () => ({
+  startAnalytics: () => {},
+  forgetUser: () => {},
+  identify: (...args: unknown[]) => identified.push(args),
+  track: (...args: unknown[]) => tracked.push(args),
+}));
+
 beforeEach(() => {
   window.history.replaceState(null, '', '/');
+  identified.length = 0;
+  tracked.length = 0;
+});
+
+describe('product analytics', () => {
+  it('identifies someone who has signed in but not connected Instagram', async () => {
+    mockApi({ 'GET /api/session': session(null) });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Connect your Instagram' });
+
+    // The person exists from sign-in. Identifying by the Instagram hash instead would
+    // leave this step anonymous and split the person in two once they connect.
+    expect(identified).toEqual([['a'.repeat(32), { instagram_connected: false }]]);
+    expect(tracked).toContainEqual(['session_started', { instagram_connected: false }]);
+    expect(tracked.map(([name]) => name)).not.toContain('dashboard_viewed');
+  });
 });
 
 async function openTab(name: string) {

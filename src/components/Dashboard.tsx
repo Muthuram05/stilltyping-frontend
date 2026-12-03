@@ -144,6 +144,9 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
     if (window.location.hash.slice(1) !== next) window.history.pushState(null, '', `#${next}`);
+    // pushState does not fire a PostHog pageview, so moving around the dashboard is
+    // invisible unless each move is named here.
+    track('tab_viewed', { tab: next });
     window.scrollTo({ top: 0 });
   }, []);
 

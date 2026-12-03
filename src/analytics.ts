@@ -1,4 +1,3 @@
-import type { Me } from './types';
 
 // PostHog calls this a write-only key and states it is safe in public apps: it can send
 // events, never read them. Keeping it here rather than only in an environment variable
@@ -10,6 +9,7 @@ const HOST = (import.meta.env.VITE_POSTHOG_HOST as string | undefined) ?? 'https
 const LOCAL = ['localhost', '127.0.0.1', ''];
 
 type Client = typeof import('posthog-js').default;
+type Props = Record<string, string | number | boolean>;
 
 let client: Client | null = null;
 let loading: Promise<void> | null = null;
@@ -51,14 +51,14 @@ function whenReady(use: (client: Client) => void): void {
   });
 }
 
-export function identify(me: Me): void {
-  // A one-way hash the server computes; the Instagram id never leaves our side. The
-  // guard covers the minutes between the two deploys, when the field may not be there.
-  if (!me.analytics_id) return;
-  whenReady((posthog) => posthog.identify(me.analytics_id));
+export function identify(analyticsId: string, properties: Props = {}): void {
+  // A one-way hash the server computes; the real id never leaves our side. The guard
+  // covers the minutes between the two deploys, when the field may not be there.
+  if (!analyticsId) return;
+  whenReady((posthog) => posthog.identify(analyticsId, properties));
 }
 
-export function track(event: string, props: Record<string, string | number | boolean> = {}): void {
+export function track(event: string, props: Props = {}): void {
   whenReady((posthog) => posthog.capture(event, props));
 }
 

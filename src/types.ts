@@ -32,6 +32,8 @@ export interface Plan {
 
 export interface User {
   id: string;
+  /** One-way hash of the user id, for product analytics. Never the id itself. */
+  analytics_id: string;
   email: string;
   name: string | null;
   picture_url: string | null;
