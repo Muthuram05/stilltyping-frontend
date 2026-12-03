@@ -1,6 +1,6 @@
 // Cloudflare Worker for the dashboard. The browser only ever talks to this origin, so
 // the login cookie stays first-party: API, login and webhook calls are forwarded to
-// ca-backend on Render, and everything else is the single-page app from ./dist.
+// stilltyping-backend on Render, and everything else is the single-page app from ./dist.
 // (On Netlify, public/_redirects did this; Workers static assets cannot proxy.)
 
 const BACKEND_PATHS = [/^\/api\//, /^\/auth\//, /^\/webhook$/, /^\/healthz$/];

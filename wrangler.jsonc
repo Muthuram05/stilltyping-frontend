@@ -1,11 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ca-frontend",
+  "name": "stilltyping-frontend",
   "compatibility_date": "2026-11-29",
   // Forwards /api, /auth, /webhook and /healthz to the backend; serves the app otherwise.
   "main": "worker/index.js",
   "vars": {
-    // The real Render service. A bare ca-backend.onrender.com belongs to someone else.
+    // The Render hostname keeps the repo's ORIGINAL name. Do not "fix" ca-backend here to
+    // match the rename: no such service as stilltyping-backend-elp9 exists, this host is
+    // also registered in the Meta app, and changing it breaks login, the API and the
+    // webhook at once. A bare ca-backend.onrender.com belongs to someone else's app.
     "BACKEND_URL": "https://ca-backend-elp9.onrender.com"
   },
   "assets": {

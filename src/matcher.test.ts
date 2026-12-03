@@ -73,7 +73,7 @@ describe('collisions', () => {
   });
 });
 
-// The same cases as ca-backend tests/test_languages.py: the editor and the server must agree.
+// The same cases as stilltyping-backend tests/test_languages.py: the editor and the server must agree.
 describe('the six languages', () => {
   const m = (kw: string, text: string, match_type: 'contains' | 'exact' = 'contains') =>
     findMatching([r({ name: 'k', keywords: [normalize(kw)], match_type })], null, text, 'comment') !== null;
@@ -109,7 +109,7 @@ describe('the six languages', () => {
   });
 });
 
-// The same cases as ca-backend tests/test_moderation.py
+// The same cases as stilltyping-backend tests/test_moderation.py
 describe('spam filters', () => {
   const f = (over: Partial<MatchRule> = {}): MatchRule => ({
     name: 'f', enabled: true, media_id: null, match_type: 'contains', applies_to: 'comments',
