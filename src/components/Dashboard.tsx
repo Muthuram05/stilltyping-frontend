@@ -379,7 +379,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                   )}
                 </h1>
                 <p className="muted">
-                  {active} of {me.plan.automations_limit} automations on ·{' '}
+                  {active} {active === 1 ? 'automation' : 'automations'} on ·{' '}
                   {me.plan.replies_used.toLocaleString('en-IN')} replies this month
                 </p>
               </div>
@@ -404,7 +404,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
                     <Stat label="Sent, last 7 days" value={me.stats.sent_7d} />
                     <Stat label="Failed, last 7 days" value={me.stats.failed_7d} tone={me.stats.failed_7d ? 'bad' : undefined} />
                     <Stat label="Sent, all time" value={me.stats.total_sent} />
-                    <Stat label="Automations on" value={active} of={me.plan.automations_limit} />
+                    <Stat label="Automations on" value={active} />
                   </div>
                 </section>
               </div>
@@ -449,7 +449,7 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
             <div>
               <h1>Automations</h1>
               <p className="muted small">
-                {active} of {me.plan.automations_limit} switched on. Paused ones don’t count.
+                {active} switched on. Unlimited on the free plan.
               </p>
             </div>
             <div className="groups" role="tablist" aria-label="Kind of automation">
@@ -594,7 +594,6 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
           <AccountTab
             user={user}
             me={me}
-            active={active}
             onLogout={onLogout}
             onDisconnected={onDisconnected}
             onDeleted={onDeleted}
@@ -615,7 +614,6 @@ export default function Dashboard({ user, me, onMeChange, onLogout, onDisconnect
 function AccountTab({
   user,
   me,
-  active,
   onLogout,
   onDisconnected,
   onDeleted,
@@ -623,7 +621,6 @@ function AccountTab({
 }: {
   user: User;
   me: Me;
-  active: number;
   onLogout: () => Promise<void>;
   onDisconnected: () => void;
   onDeleted: () => void;
@@ -733,10 +730,8 @@ function AccountTab({
                 </b>
               </li>
               <li>
-                <span>Automations switched on</span>
-                <b>
-                  {active} / {me.plan.automations_limit}
-                </b>
+                <span>Automations</span>
+                <b>Unlimited</b>
               </li>
               <li>
                 <span>Instagram accounts</span>

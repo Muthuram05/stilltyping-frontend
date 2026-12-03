@@ -110,7 +110,7 @@ describe('dashboard', () => {
     expect(window.location.hash).toBe('#automations');
     const ruleItem = await screen.findByRole('listitem', { name: 'Free guide' });
     expect(within(ruleItem).getByText('12 DMs sent', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText('1 of 50 switched on. Paused ones don’t count.')).toBeInTheDocument();
+    expect(screen.getByText('1 switched on. Unlimited on the free plan.')).toBeInTheDocument();
 
     // Trying an automation out happens in the editor now, so there is no Test tab
     const nav = screen.getByRole('navigation', { name: 'Sections' });
@@ -396,12 +396,12 @@ describe('dashboard', () => {
   it('shows the automation limit when switching one on', async () => {
     loggedInApi({
       'GET /api/rules': [rule({ enabled: false })],
-      'PATCH /api/rules/r1': jsonError(409, 'The free plan runs 50 automations at once. Pause one to switch this on.'),
+      'PATCH /api/rules/r1': jsonError(409, "You've switched on a lot of automations. To run more, email support@stilltyping.in and we'll raise it for you."),
     });
     render(<App />);
     await openTab('Automations');
     await userEvent.click(await screen.findByRole('button', { name: 'Resume' }));
-    expect(await screen.findByText(/runs 50 automations at once/)).toBeInTheDocument();
+    expect(await screen.findByText(/email support@stilltyping\.in/)).toBeInTheDocument();
   });
 
   it('deletes the account after confirmation', async () => {
