@@ -2,7 +2,7 @@
 
 React dashboard for **StillTyping**: when someone comments a keyword (like `link`) on your
 Instagram reel, or sends it to you as a DM, they automatically get your reply. The API lives in
-[ca-backend](https://github.com/admin-stilltyping/ca-backend).
+[stilltyping-backend](https://github.com/admin-stilltyping/stilltyping-backend).
 
 - **Sign in with Google, then connect Instagram** (the account is tied to that sign-in)
 - **Five tabs**: Home (status, reply meter, latest replies, invites), Automations, Test, Activity, Account.
@@ -35,16 +35,16 @@ Because of this, the login cookie is first-party and works in every browser. No 
 
 ```bash
 npm install
-npm run dev            # http://localhost:5173, needs ca-backend running on :8000
-ngrok http 5173        # Instagram needs HTTPS: put this URL in ca-backend's BASE_URL and open it
+npm run dev            # http://localhost:5173, needs stilltyping-backend running on :8000
+ngrok http 5173        # Instagram needs HTTPS: put this URL in stilltyping-backend's BASE_URL and open it
 ```
 
 ## Deploy on Cloudflare Workers
 
 1. **Workers & Pages → Create → Import a repository →** this repo. Build command `npm run build`;
    deploy command `npx wrangler deploy` (uses [`wrangler.jsonc`](wrangler.jsonc)).
-2. `BACKEND_URL` in `wrangler.jsonc` must be the real ca-backend service URL.
-3. Use the Worker's domain as ca-backend's `BASE_URL`, and in the Meta app settings (see ca-backend's README).
+2. `BACKEND_URL` in `wrangler.jsonc` must be the real stilltyping-backend service URL.
+3. Use the Worker's domain as stilltyping-backend's `BASE_URL`, and in the Meta app settings (see stilltyping-backend's README).
 
 ## Tests
 
@@ -52,15 +52,15 @@ ngrok http 5173        # Instagram needs HTTPS: put this URL in ca-backend's BAS
 npm run typecheck
 npm test                     # component and matcher tests
 
-# End-to-end: real ca-backend + real browser, Instagram faked (desktop + mobile, 16 tests)
-git clone https://github.com/admin-stilltyping/ca-backend ../ca-backend
-pip install -r ../ca-backend/requirements.txt
+# End-to-end: real stilltyping-backend + real browser, Instagram faked (desktop + mobile, 16 tests)
+git clone https://github.com/admin-stilltyping/stilltyping-backend ../stilltyping-backend
+pip install -r ../stilltyping-backend/requirements.txt
 npx playwright install chromium
 npm run test:e2e             # BACKEND_DIR / PYTHON env vars override paths
 ```
 
 The E2E tests log in, create an automation for a reel, send signed Instagram webhooks, check exactly
-one DM is sent, then pause, edit and delete. CI runs everything on every push. If ca-backend is
+one DM is sent, then pause, edit and delete. CI runs everything on every push. If stilltyping-backend is
 private, add a `BACKEND_REPO_TOKEN` secret so CI can check it out.
 
 ## Layout

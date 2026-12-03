@@ -1,5 +1,5 @@
 /**
- * The server's matching rules (ca-backend app/matcher.py), mirrored so the editor can show
+ * The server's matching rules (stilltyping-backend app/matcher.py), mirrored so the editor can show
  * which automation answers what before anything is saved: the "Try it" box, and the
  * warnings when two automations want the same comment. Keep the two in step.
  */
@@ -197,7 +197,7 @@ export function blockedWord(text: string, blocked: string[]): string | null {
   return null;
 }
 
-/* ---------- spam filters (ca-backend app/moderation.py) ---------- */
+/* ---------- spam filters (stilltyping-backend app/moderation.py) ---------- */
 
 export const CATCH_LABEL: Record<Catch, string> = {
   links: 'links',

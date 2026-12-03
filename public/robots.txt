@@ -2,7 +2,7 @@
 # stilltyping.in is the site that should be found. Crawling of the app shell is
 # left open on purpose so the "X-Robots-Tag: noindex" in _headers is actually
 # read; a Disallow here would hide that header and the URLs could still be
-# listed. The proxied paths below reach ca-backend on Render's free tier, so
+# listed. The proxied paths below reach stilltyping-backend on Render's free tier, so
 # they are kept off-limits rather than crawled awake.
 User-agent: *
 Allow: /
