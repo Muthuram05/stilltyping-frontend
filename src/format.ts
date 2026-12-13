@@ -9,10 +9,22 @@ export function mediaKind(m: Media): string {
   return 'Post';
 }
 
+// This label is sent to the server and stored on the rule, so whatever a browser writes
+// here is what every later reader sees — the owner, support, and us reading the database.
+// toLocaleDateString() with no locale formats in the viewer's own locale, which put two
+// unreadable formats in one column: a rule saved on an en-US browser stored 12/6/2026 for
+// 6 December, while an en-GB one stored 12/10/2026 for 12 October. A month name is the
+// same date everywhere, so a stored label can only be read one way.
+const LABEL_DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
 export function mediaLabel(m: Media): string {
   const caption = (m.caption ?? '').split('\n')[0].trim().slice(0, 60);
-  const date = new Date(m.timestamp).toLocaleDateString();
-  return `${mediaKind(m)} · ${date}${caption ? ` · ${caption}` : ''}`;
+  // Intl throws on an invalid date where toLocaleDateString() returned "Invalid Date",
+  // so a malformed timestamp must not take the rule form down with it.
+  const when = new Date(m.timestamp);
+  const date = Number.isNaN(when.getTime()) ? '' : LABEL_DATE.format(when);
+  const head = date ? `${mediaKind(m)} · ${date}` : mediaKind(m);
+  return `${head}${caption ? ` · ${caption}` : ''}`;
 }
 
 export function mediaThumb(m: Media): string | undefined {

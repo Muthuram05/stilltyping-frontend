@@ -12,6 +12,17 @@ it('labels media', () => {
   expect(mediaLabel(reel('a', 'First line\nsecond line'))).toMatch(/^Reel · .+ · First line$/);
 });
 
+it('dates a label the same way whatever locale saved it', () => {
+  // The label is stored on the rule, so a numeric date meant two different days
+  // depending on the browser that wrote it: 10/12/2026 is 10 December to en-GB and
+  // 12 October to en-US. Pinning the month name is what makes it readable later.
+  // Noon local keeps the expected day the same on a runner in any time zone.
+  const noon = new Date(2026, 11, 10, 12, 0, 0).toISOString();
+  expect(mediaLabel({ ...reel('a', 'Caption'), timestamp: noon })).toBe('Reel · 10 Dec 2026 · Caption');
+  // Intl throws where toLocaleDateString() used to return "Invalid Date".
+  expect(mediaLabel({ ...reel('a', 'Caption'), timestamp: 'not a date' })).toBe('Reel · Caption');
+});
+
 it('formats relative times', () => {
   const now = Date.parse('2026-10-13T12:00:00Z');
   expect(timeAgo('2026-10-13T11:59:30Z', now)).toBe('just now');
